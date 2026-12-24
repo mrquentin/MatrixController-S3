@@ -1,5 +1,5 @@
 <script lang="ts">
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import {fade} from "svelte/transition";
     import {prefersReducedMotion, Spring} from "svelte/motion";
     import {socketService} from "$lib/services/socket.svelte";
@@ -7,9 +7,11 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import {apiRequest, type ApiResponse} from "$lib/api";
     import {requestFailure, type Failure} from "$lib/failures";
-    import {checkVersion} from "$lib/restart";
+    import {firmwareStore} from "$lib/services/firmware.svelte";
+    import {restartStore} from "$lib/services/restart.svelte";
     import type {ConfigState, SystemConfig, SystemStatus} from "$lib/interfaces";
     import {FADE_MS, SPRING_DEFAULT} from "$lib/motion";
+    import Alert from "$lib/Alert.svelte";
     import Icon, {type IconName} from "$lib/Icon.svelte";
     import Apps from "$lib/Apps.svelte";
     import Status from "$lib/Status.svelte";
@@ -39,8 +41,13 @@
 
     onMount(() => {
         socketService.connect(ENDPOINTS.WEB_SOCKET);
-        loadConfig();
     })
+
+    // At first, and again after every restart
+    $effect(() => {
+        restartStore.returns;
+        untrack(() => loadConfig());
+    });
 
     function navigate(tab: string) {
         if (tab === activeTab) return;
@@ -65,7 +72,7 @@
 
     async function checkFirmware() {
         const response = await apiRequest<SystemStatus>(ENDPOINTS.SYSTEM_STATUS);
-        if (response.data) checkVersion(response.data.firmwareVersion);
+        if (response.data) firmwareStore.seen(response.data.firmwareVersion);
     }
 </script>
 
@@ -112,10 +119,33 @@
     </header>
 
     <main class="mx-auto max-w-3xl px-4 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-14 lg:pb-14">
+        {#if firmwareStore.changed}
+            <div class="mb-6">
+                <Alert info title="The controller has new firmware" action="Reload" onAction={() => firmwareStore.reload()}
+                       message="This page still belongs to the previous one. Reloading it drops changes you haven't saved."/>
+            </div>
+        {/if}
+
+        {#if restartStore.notice}
+            {@const { title, message, address } = restartStore.notice}
+            <div class="mb-6">
+                {#if restartStore.phase === 'missing'}
+                    <Alert title="The controller hasn't come back" onAction={() => restartStore.lookAgain()}
+                           message="Check what the panel shows. If it's on another network or address now, reopen this page at {address}."/>
+                {:else if restartStore.phase === 'unchanged'}
+                    <Alert title="The controller didn't restart" message="It still runs as before. Try to restart it again in Settings."/>
+                {:else if restartStore.phase === 'held'}
+                    <Alert info title="Waiting to restart" message="The controller is finishing an update first. It restarts by itself after that."/>
+                {:else}
+                    <Alert info {title} {message}/>
+                {/if}
+            </div>
+        {/if}
+
         {#key activeTab}
             <div in:fade={{ duration: prefersReducedMotion.current ? 0 : FADE_MS }}>
                 {#if activeTab === 'apps'}
-                    <Apps {config}/>
+                    <Apps {config} returns={restartStore.returns}/>
                 {:else if activeTab === 'status'}
                     <Status/>
                 {:else if activeTab === 'config'}

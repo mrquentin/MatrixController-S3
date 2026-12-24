@@ -4,7 +4,7 @@
     import {requestFailure, settleSwitch, type Failure} from "$lib/failures";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
-    import {onMount} from "svelte";
+    import {untrack} from "svelte";
     import {push} from "$lib/motion";
     import Alert from "$lib/Alert.svelte";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -12,7 +12,11 @@
     import AppDetail from "$lib/AppDetail.svelte";
     import Icon, {type IconName} from "$lib/Icon.svelte";
 
-    let { config }: { config: ConfigState | null } = $props();
+    let { config, returns = 0 }: {
+        config: ConfigState | null,
+        // Counts the board's restarts, which lose changes it couldn't save
+        returns?: number
+    } = $props();
 
     // Known apps get their own glyph and tint; new firmware apps fall back to a generic tile
     const APP_STYLE: Record<string, { icon: IconName, tint: string }> = {
@@ -32,19 +36,22 @@
     let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
     let openApp = $derived(apps?.apps.find(a => a.id === openId));
 
-    // Only the latest request decides what's shown
+    // Only the latest switch decides what's shown as active
     let latest = 0;
     // The last app known to be on the panel
     let shown: string | null = null;
 
     async function load() {
-        const request = ++latest;
+        const request = latest;
         const response = await busyStore.run(() => apiRequest<AppsState>(ENDPOINTS.APPS));
-        if (request !== latest) return;
+        const switched = request !== latest;
         if (response.data) {
-            apps = response.data;
-            shown = apps.active;
+            const active = switched && apps ? apps.active : response.data.active;
+            apps = { ...response.data, active };
         }
+        // A switch made meanwhile tells how that went itself
+        if (switched) return;
+        shown = apps?.active ?? null;
         failure = requestFailure(response, "Couldn't load the apps");
         stale = !response.data;
     }
@@ -80,7 +87,11 @@
         if (app) app.config = appConfig;
     }
 
-    onMount(load);
+    // At first, and again after every restart
+    $effect(() => {
+        returns;
+        untrack(load);
+    });
 </script>
 
 {#if openApp}
@@ -95,7 +106,7 @@
         <PageHeader title="Apps"/>
 
         {#if failure}
-            <div class="mb-6"><Alert {...failure} onRetry={stale ? load : undefined}/></div>
+            <div class="mb-6"><Alert {...failure} onAction={stale ? load : undefined}/></div>
         {/if}
 
         {#if config}

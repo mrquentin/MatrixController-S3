@@ -24,14 +24,22 @@ export async function apiRequest<T>(
     url: string,
     method: 'GET' | 'POST' = 'GET',
     body?: any,
-    headers?: Record<string, string>
+    headers?: Record<string, string>,
+    timeoutMs = TIMEOUT_MS
 ): Promise<ApiResponse<T>> {
     let status: number | undefined;
+    // AbortSignal.timeout() needs iOS 16
+    let timedOut = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs);
     try {
         const options: RequestInit = {
             method,
             headers: { 'Content-Type': 'application/json', ...headers },
-            signal: AbortSignal.timeout(TIMEOUT_MS),
+            signal: controller.signal,
         }
 
         if (body) options.body = JSON.stringify(body);
@@ -45,12 +53,13 @@ export async function apiRequest<T>(
         const data = await response.json();
         return {data, error: null};
     } catch (err) {
-        const timedOut = err instanceof DOMException && err.name === 'TimeoutError';
         return {
             data: null,
-            error: timedOut ? `The controller didn't answer within ${TIMEOUT_MS / 1000} seconds`
+            error: timedOut ? `The controller didn't answer within ${timeoutMs / 1000} seconds`
                 : err instanceof Error ? err.message : "Network unreachable",
             status
         };
+    } finally {
+        clearTimeout(timer);
     }
 }

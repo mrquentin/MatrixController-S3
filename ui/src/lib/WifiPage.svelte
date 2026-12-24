@@ -3,17 +3,23 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
     import {byteLength} from "$lib/format";
+    import type {Failure} from "$lib/failures";
+    import {trackEdits} from "$lib/services/firmware.svelte";
+    import {onMount} from "svelte";
     import type {WifiNetwork} from "$lib/interfaces";
+    import Alert from "$lib/Alert.svelte";
     import PageHeader from "$lib/PageHeader.svelte";
     import ConfirmDialog from "$lib/ConfirmDialog.svelte";
     import Icon from "$lib/Icon.svelte";
     import BackButton from "$lib/BackButton.svelte";
 
     // Picks a new network; onJoin runs once the user has confirmed the restart
-    let { current, address, onBack, onJoin }: {
+    let { current, address, failure, onBack, onJoin }: {
         current: string,
         // Where the controller answers, to reopen this page if it changes address
         address: string,
+        // Why joining failed
+        failure: Failure | null,
         onBack: () => void,
         onJoin: (ssid: string, password: string) => void
     } = $props();
@@ -25,6 +31,8 @@
     let password = $state('');
     let showPassword = $state(false);
     let confirming = $state(false);
+
+    onMount(() => trackEdits(() => ssid !== '' || password !== ''));
 
     // Same limits as WifiStore::isValid on the board
     let ssidValid = $derived(byteLength(ssid) >= 1 && byteLength(ssid) <= 32);
@@ -116,6 +124,8 @@
             <p class="section-footer">If the controller can't join this network, it starts its setup network again so you can pick another.</p>
         {/if}
     </section>
+
+    {#if failure}<Alert {...failure}/>{/if}
 
     <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none disabled:bg-base-content/10 disabled:text-base-content/35"
             disabled={!ssidValid || !passwordValid || busyStore.active} onclick={() => confirming = true}>

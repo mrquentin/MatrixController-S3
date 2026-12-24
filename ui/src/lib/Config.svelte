@@ -1,10 +1,12 @@
 <script lang="ts">
     import {apiRequest, type ApiResponse} from "$lib/api";
-    import {keepEdits, requestFailure, saveFailure, settleForm, type Failure} from "$lib/failures";
-    import {askBoard, checkVersion, waitForBoard} from "$lib/restart";
+    import {requestFailure, type Failure} from "$lib/failures";
     import type {ConfigState, OrientationMode, SystemConfig, UpdateStatus, WifiState} from "$lib/interfaces";
     import Alert from "$lib/Alert.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
+    import {firmwareStore, trackEdits} from "$lib/services/firmware.svelte";
+    import {SettingsForm} from "$lib/services/form.svelte";
+    import {restartStore, type RestartNotice} from "$lib/services/restart.svelte";
     import {themeStore, type ThemeMode} from "$lib/services/theme.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS, TIMEZONES} from "$lib/config";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -15,7 +17,7 @@
     import WifiPage from "$lib/WifiPage.svelte";
     import OptionsPage from "$lib/OptionsPage.svelte";
     import FirmwarePage from "$lib/FirmwarePage.svelte";
-    import {onMount, untrack} from "svelte";
+    import {onMount} from "svelte";
     import {push} from "$lib/motion";
     import {splitLabel} from "$lib/format";
 
@@ -23,7 +25,7 @@
         config: ConfigState | null,
         // Why the settings couldn't be loaded
         failure: Failure | null,
-        // saved: settings the board just accepted
+        // saved: settings the board just applied
         reload: (saved?: SystemConfig) => Promise<ApiResponse<ConfigState>>
     } = $props();
 
@@ -37,9 +39,6 @@
     let subpage = $state<'wifi' | 'timezone' | 'firmware' | null>(null);
     let confirmForget = $state(false);
     let confirmRestart = $state(false);
-    let restarting = $state<{ title: string, message: string } | null>(null);
-    // The controller didn't come back from a restart in time
-    let missing = $state(false);
     let actionFailure = $state<Failure | null>(null);
 
     async function loadWifi() {
@@ -50,12 +49,16 @@
 
     let updateStatus = $state<UpdateStatus | null>(null);
     let updateFailure = $state<Failure | null>(null);
+    // When updateStatus was asked for
+    let updateAskedAt = 0;
 
     async function loadUpdate() {
+        const askedAt = Date.now();
         const response = await apiRequest<UpdateStatus>(ENDPOINTS.UPDATE);
         if (response.data) {
             updateStatus = response.data;
-            checkVersion(response.data.version);
+            updateAskedAt = askedAt;
+            firmwareStore.seen(response.data.version);
         }
         updateFailure = requestFailure(response, "Couldn't load the firmware details");
     }
@@ -64,122 +67,74 @@
         await busyStore.run(() => Promise.all([reload(), loadWifi(), loadUpdate()]));
     }
 
-    onMount(() => {
+    // At first, and again after every restart
+    $effect(() => {
+        restartStore.returns;
         loadWifi();
         loadUpdate();
     });
 
     function show(page: typeof subpage) {
         subpage = page;
-        // Updates end in a restart
-        if (page === 'firmware') noteStart();
-        window.scrollTo({ top: 0 });
-    }
-
-    // When the controller last started, to tell once it has restarted
-    let startedAt: number | undefined;
-
-    async function noteStart() {
-        startedAt = (await askBoard())?.startedAt ?? startedAt;
-    }
-
-    // Asks the controller for something that ends in a restart. When it is expected back on this
-    // address, waits for it and picks its settings up again
-    async function restartWith(url: string, body: object | undefined,
-                               notice: { title: string, message: string }, comesBack: boolean) {
         actionFailure = null;
-        const response = await busyStore.run(async () => {
-            await noteStart();
-            return apiRequest<null>(url, "POST", body);
-        });
-        if (response.error) {
-            actionFailure = requestFailure(response, "The controller didn't restart");
-            return;
-        }
-        expectRestart(notice, comesBack);
-    }
-
-    function expectRestart(notice: { title: string, message: string }, comesBack: boolean) {
-        restarting = notice;
-        missing = false;
-        // The notice is at the top, the buttons that restart are at the bottom
         window.scrollTo({ top: 0 });
-        // Give it time to actually go down before asking
-        if (comesBack) setTimeout(() => waitForRestart(startedAt), 5000);
     }
 
-    async function waitForRestart(startedAt?: number) {
-        const version = await waitForBoard(startedAt);
-        // Keeps the notice up while the page reloads
-        if (version !== null && checkVersion(version)) return;
-        restarting = null;
-        missing = version === null;
-        if (!missing) await loadAll();
+    // Asks the controller for something that ends in a restart
+    async function restartWith(url: string, body: object | undefined, notice: RestartNotice): Promise<boolean> {
+        actionFailure = null;
+        const askedAt = Date.now();
+        const response = await busyStore.run(() => apiRequest<null>(url, "POST", body));
+        if (response.error) actionFailure = requestFailure(response, "The controller didn't restart");
+        else restartStore.expect(notice, askedAt);
+        // Both show at the top, the buttons are at the bottom. Joining a network shows the error on its own page
+        if (subpage !== 'wifi') window.scrollTo({ top: 0 });
+        return !response.error;
     }
 
-    function lookAgain() {
-        missing = false;
-        restarting = { title: 'Looking for the controller', message: 'This page picks it up again once it is back.' };
-        waitForRestart();
-    }
-
-    function joinWifi(ssid: string, password: string) {
-        // Back to Settings, where the restart notice shows
-        show(null);
-        restartWith(ENDPOINTS.WIFI, { ssid, password }, {
+    async function joinWifi(ssid: string, password: string) {
+        if (await restartWith(ENDPOINTS.WIFI, { ssid, password }, {
             title: `Joining ${ssid}`,
-            message: `The controller is restarting. If it ends up on another network or address, reopen this page at ${address}. If it can't join, the panel shows its setup network instead.`
-        }, true);
+            message: `The controller is restarting. If it ends up on another network or address, reopen this page at ${address}. If it can't join, the panel shows its setup network instead.`,
+            address
+        })) show(null);
     }
 
     function forgetWifi() {
         restartWith(ENDPOINTS.WIFI_FORGET, undefined, {
             title: 'WiFi forgotten',
             message: 'The controller is restarting in setup mode. Join the network shown on the panel to set up WiFi again.'
-        }, false);
+        });
     }
 
-    // The board restarts by itself once an update is in
-    function updateInstalled(version: string | null) {
+    // The board restarts by itself once an update is in. since: when this page started to upload it
+    function updateInstalled(version: string | null, since = updateAskedAt) {
         show(null);
-        expectRestart({
+        restartStore.expect({
             title: version ? `Installing ${version}` : 'Update installed',
-            message: 'The controller is restarting into the new firmware. This page picks it up again once it is back.'
-        }, true);
+            message: 'The controller is restarting into the new firmware. This page picks it up again once it is back.',
+            address
+        }, since);
     }
 
     function restart() {
         restartWith(ENDPOINTS.RESTART, undefined, {
             title: 'Restarting',
-            message: 'This page picks the controller up again once it is back.'
-        }, true);
-    }
-
-    function copy(source: SystemConfig | null | undefined): SystemConfig | null {
-        return source ? JSON.parse(JSON.stringify(source)) : null;
+            message: 'This page picks the controller up again once it is back.',
+            address
+        });
     }
 
     let limits = $derived(config?.limits);
+
+    const form = new SettingsForm<SystemConfig>();
     // svelte-ignore state_referenced_locally
-    let modifiedConfig = $state<SystemConfig | null>(copy(config?.config));
+    form.sync(config?.config);
+    $effect(() => form.sync(config?.config));
+    let modifiedConfig = $derived(form.values);
+    let dirty = $derived(JSON.stringify(form.values) !== JSON.stringify(form.board));
+    onMount(() => trackEdits(() => dirty));
 
-    // The device's values the form was last brought in line with
-    // svelte-ignore state_referenced_locally
-    let baseline = copy(config?.config);
-
-    // Pick up the device's values whenever they (re)load, e.g. if this page opened before the first fetch
-    // finished, but keep what was edited here
-    $effect(() => {
-        const board = copy(config?.config);
-        if (!board) return;
-        const typed = untrack(() => modifiedConfig);
-        modifiedConfig = typed && baseline ? keepEdits(typed, baseline, board) : board;
-        baseline = copy(board);
-    });
-
-    let notSaved = $state<Failure | null>(null);
-
-    let dirty = $derived(JSON.stringify(modifiedConfig) !== JSON.stringify(config?.config ?? null));
     let brightnessPercent = $derived(modifiedConfig && limits
         ? Math.round(modifiedConfig.display.brightness / limits.maxBrightness * 100) : 0);
 
@@ -201,31 +156,19 @@
     // The row has little room: "Paris, Berlin, Rome (CET/CEST)" shows as "Paris, Berlin, Rome"
     let timezoneLabel = $derived(splitLabel(timezoneOptions.find(t => t.value === timezone)?.label ?? timezone).name);
 
-    async function save(): Promise<boolean> {
-        notSaved = null;
-        const before = copy(config?.config);
-        const sent = copy(modifiedConfig);
-        if (!before || !sent) return false;
-        return busyStore.run(async () => {
-            const response = await apiRequest<null>(ENDPOINTS.SYSTEM_CONFIG, "POST", sent);
-            const current = await reload(response.error ? undefined : sent);
-            if (current.data && modifiedConfig) {
-                modifiedConfig = settleForm(response, modifiedConfig, sent, before, current.data.config);
-            }
-            if (response.error) notSaved = saveFailure(response, current);
-            return !response.error;
-        });
-    }
-
-    function revert() {
-        modifiedConfig = copy(config?.config);
-        notSaved = null;
+    function save(): Promise<boolean> {
+        return busyStore.run(() => form.save(
+            settings => apiRequest<null>(ENDPOINTS.SYSTEM_CONFIG, "POST", settings),
+            async (_change, applied) => {
+                const response = await reload(applied);
+                return { ...response, data: response.data?.config ?? null };
+            }));
     }
 </script>
 
 {#if subpage === 'wifi'}
     <div in:push={{ direction: 1 }}>
-        <WifiPage current={wifiSsid ?? ''} {address} onBack={() => show(null)} onJoin={joinWifi}/>
+        <WifiPage current={wifiSsid ?? ''} {address} onBack={() => show(null)} onJoin={joinWifi} failure={actionFailure}/>
     </div>
 {:else if subpage === 'firmware'}
     <div in:push={{ direction: 1 }}>
@@ -241,23 +184,10 @@
     <div in:push={{ direction: -1 }}>
         <PageHeader title="Settings"/>
 
-        {#if missing}
-            <div class="mb-6">
-                <Alert title="The controller hasn't come back" onRetry={lookAgain}
-                       message="Check what the panel shows. If it's on another network or address now, reopen this page at {address}."/>
-            </div>
-        {:else if loadFailure && !restarting}
-            <div class="mb-6"><Alert {...loadFailure} onRetry={loadAll}/></div>
-        {/if}
-
-        {#if restarting}
-            <div role="status" class="mb-6 flex items-start gap-3 rounded-box bg-primary/10 px-4 py-3 text-primary">
-                <Icon name="power" class="mt-0.5 size-5 shrink-0"/>
-                <div>
-                    <p class="font-semibold">{restarting.title}</p>
-                    <p class="text-[0.875rem] text-base-content/70">{restarting.message}</p>
-                </div>
-            </div>
+        {#if actionFailure}
+            <div class="mb-6"><Alert {...actionFailure}/></div>
+        {:else if loadFailure && !restartStore.pending && restartStore.phase !== 'missing'}
+            <div class="mb-6"><Alert {...loadFailure} onAction={loadAll}/></div>
         {/if}
 
         <div class="grid gap-8">
@@ -311,7 +241,7 @@
                 </div>
             </section>
 
-            <SaveBar {dirty} failure={notSaved} onSave={save} onRevert={revert}/>
+            <SaveBar {dirty} failure={form.failure} onSave={save} onRevert={() => form.revert()}/>
             {/if}
 
             <section>
@@ -332,12 +262,12 @@
                         <span class="row-value">{wifiSsid ?? '—'}</span>
                     </div>
                     <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40"
-                            disabled={!!restarting} onclick={() => show('wifi')}>
+                            disabled={restartStore.pending} onclick={() => show('wifi')}>
                         <span>Change network</span>
                         <Icon name="chevron" class="ml-auto size-4 text-base-content/30" strokeWidth={2.5}/>
                     </button>
                     <button type="button" class="grouped-row pressable-row text-error disabled:opacity-40"
-                            disabled={!!restarting} onclick={() => confirmForget = true}>
+                            disabled={restartStore.pending} onclick={() => confirmForget = true}>
                         Forget network
                     </button>
                 </div>
@@ -348,7 +278,7 @@
                 <h2 class="section-header">Device</h2>
                 <div class="grouped">
                     <button type="button" class="grouped-row pressable-row disabled:opacity-40"
-                            disabled={!!restarting} onclick={() => show('firmware')}>
+                            disabled={restartStore.pending} onclick={() => show('firmware')}>
                         <span class="shrink-0">Firmware</span>
                         <span class="row-value truncate">{updateStatus?.version ?? '—'}</span>
                         {#if updateStatus?.release?.updateAvailable}
@@ -358,13 +288,10 @@
                         <Icon name="chevron" class="size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
                     </button>
                     <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40"
-                            disabled={!!restarting} onclick={() => confirmRestart = true}>
+                            disabled={restartStore.pending} onclick={() => confirmRestart = true}>
                         Restart controller
                     </button>
                 </div>
-                {#if actionFailure}
-                    <p class="section-footer text-error!">{actionFailure.title}: {actionFailure.message}</p>
-                {/if}
             </section>
 
         </div>

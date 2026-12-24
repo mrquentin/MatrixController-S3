@@ -1,10 +1,13 @@
 <script lang="ts">
     import type {AppConfig, AppField, AppInfo, AppsState} from "$lib/interfaces";
     import {apiRequest} from "$lib/api";
-    import {saveFailure, settleForm, type Failure} from "$lib/failures";
+    import type {Failure} from "$lib/failures";
+    import {SettingsForm} from "$lib/services/form.svelte";
+    import {trackEdits} from "$lib/services/firmware.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
     import {byteLength} from "$lib/format";
+    import {onMount} from "svelte";
     import Alert from "$lib/Alert.svelte";
     import PageHeader from "$lib/PageHeader.svelte";
     import SegmentedControl from "$lib/SegmentedControl.svelte";
@@ -23,9 +26,12 @@
         onSaved: (id: string, config: AppConfig) => void
     } = $props();
 
+    const form = new SettingsForm<AppConfig>();
     // svelte-ignore state_referenced_locally
-    let values = $state<AppConfig>({ ...app.config });
-    let notSaved = $state<Failure | null>(null);
+    form.sync(app.config);
+    // Also when a save finishes that was started before this page was left and opened again
+    $effect(() => form.sync(app.config));
+    let values = $derived(form.values!);
 
     // The board writes colors as "#FF8800" while the picker reports "#ff8800"
     function same(field: AppField, a: unknown, b: unknown): boolean {
@@ -47,7 +53,8 @@
         return null;
     }
 
-    let dirty = $derived(app.schema.some(f => !same(f, values[f.key], app.config[f.key])));
+    let dirty = $derived(app.schema.some(f => !same(f, values[f.key], form.board?.[f.key])));
+    onMount(() => trackEdits(() => dirty));
     let errors = $derived(app.schema.map(fieldError).filter(e => e !== null));
 
     function step(field: AppField & { type: 'number' }, delta: number) {
@@ -56,31 +63,18 @@
     }
 
     async function save(): Promise<boolean> {
-        notSaved = null;
         // This page may be closed by the time the board answers
         const id = app.id;
-        const before = { ...app.config };
-        const sent = { ...values };
-        return busyStore.run(async () => {
-            const res = await apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config: sent });
-            // Show what the board applied: it corrects out-of-range values
-            let applied = res.data?.config;
-            if (!res.data) {
-                const current = await apiRequest<AppsState>(ENDPOINTS.APPS);
-                applied = current.data?.apps.find(a => a.id === id)?.config;
-                notSaved = saveFailure(res, current);
-            }
-            if (applied) {
-                values = settleForm(res, values, sent, before, applied);
-                onSaved(id, applied);
-            }
-            return !res.error;
-        });
-    }
-
-    function revert() {
-        values = { ...app.config };
-        notSaved = null;
+        const saved = await busyStore.run(() => form.save(
+            config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config }),
+            async change => {
+                // What the app applied: it corrects out-of-range values
+                if (change.data) return { data: change.data.config, error: null };
+                const apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
+                return { ...apps, data: apps.data?.apps.find(a => a.id === id)?.config ?? null };
+            }));
+        onSaved(id, form.board!);
+        return saved;
     }
 </script>
 
@@ -190,7 +184,7 @@
             {/each}
         </section>
 
-        <SaveBar {dirty} valid={errors.length === 0} failure={notSaved} onSave={save} onRevert={revert}/>
+        <SaveBar {dirty} valid={errors.length === 0} failure={form.failure} onSave={save} onRevert={() => form.revert()}/>
     {:else}
         <p class="section-footer -mt-6">This app has no settings.</p>
     {/if}

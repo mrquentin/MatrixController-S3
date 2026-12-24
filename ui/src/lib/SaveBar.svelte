@@ -22,6 +22,7 @@
     let fadeMs = $derived(prefersReducedMotion.current ? 0 : FADE_MS);
 
     async function save() {
+        justSaved = false;
         if (!await onSave()) return;
         justSaved = true;
         clearTimeout(savedTimer);

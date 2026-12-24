@@ -3,6 +3,8 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS, UPDATE_PASSWORD_HEADER} from "$lib/config";
     import {formatBytes} from "$lib/format";
+    import {trackEdits} from "$lib/services/firmware.svelte";
+    import {onMount} from "svelte";
     import type {Failure} from "$lib/failures";
     import type {UpdateStatus} from "$lib/interfaces";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -19,7 +21,8 @@
         failure: Failure | null,
         reload: () => Promise<void>,
         onBack: () => void,
-        onInstalled: (version: string | null) => void
+        // since: when the upload started, if this page did it
+        onInstalled: (version: string | null, since?: number) => void
     } = $props();
 
     // Update password: a first one, or a new one replacing it
@@ -41,6 +44,8 @@
     let installError = $state<string | null>(null);
     // 0-1 while this page is uploading a file
     let uploadProgress = $state<number | null>(null);
+
+    onMount(() => trackEdits(() => !!(currentPassword || newPassword || password || file)));
 
     let fileProblem = $derived(!file ? null
         : !file.name.toLowerCase().endsWith('.bin') ? 'Pick the firmware.bin of a build'
@@ -133,6 +138,7 @@
         if (!await busyStore.run(verifyPassword)) return;
 
         uploadProgress = 0;
+        const since = Date.now();
         const error = await busyStore.run(() => send(file!));
         uploadProgress = null;
         if (error) {
@@ -141,7 +147,7 @@
             return;
         }
         reportedInstall = true;
-        onInstalled(null);
+        onInstalled(null, since);
     }
 
     // Opening the page looks for a new release, unless the board checked a moment ago
@@ -180,11 +186,14 @@
 
 <PageHeader title="Firmware" subtitle={status ? `Version ${status.version}` : undefined}/>
 
-{#if !status && failure}
-    <Alert {...failure}/>
+<!-- The board may be too busy to answer during an upload, which tells by itself if it fails -->
+{#if failure && uploadProgress === null}
+    <div class="mb-6"><Alert {...failure} onAction={() => busyStore.run(reload)}/></div>
 {:else if !status}
     <p class="text-base-content/55">Loading...</p>
-{:else}
+{/if}
+
+{#if status}
 <div class="grid gap-8">
 
     {#if status.rolledBack}

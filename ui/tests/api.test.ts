@@ -7,7 +7,7 @@ function respond(status: number, body: unknown) {
 }
 
 afterEach(() => {
-    vi.restoreAllMocks();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
 });
 
@@ -58,14 +58,22 @@ describe('apiRequest', () => {
     });
 
     it('gives up on a board that never answers', async () => {
-        const timeout = AbortSignal.timeout.bind(AbortSignal);
-        const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(5));
+        vi.useFakeTimers();
         vi.stubGlobal('fetch', vi.fn((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
             options.signal!.addEventListener('abort', () => reject(options.signal!.reason));
         })));
-        expect(await apiRequest('/api/system/status')).toEqual({
-            data: null, error: "The controller didn't answer within 10 seconds"
-        });
-        expect(spy).toHaveBeenCalledWith(10000);
+        let response: unknown = null;
+        apiRequest('/api/system/status').then(r => response = r);
+        await vi.advanceTimersByTimeAsync(9900);
+        expect(response).toBeNull();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(response).toEqual({ data: null, error: "The controller didn't answer within 10 seconds" });
+    });
+
+    it('leaves no timer behind', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('fetch', respond(200, {}));
+        await apiRequest('/api/system/status');
+        expect(vi.getTimerCount()).toBe(0);
     });
 });
