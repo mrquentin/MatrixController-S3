@@ -8,7 +8,7 @@ import createMatrix from './generated/matrix.mjs'
 const REPLY = {ok: 0, httpError: 1, timeout: 2, unreachable: 3, cityNotFound: 4, forecastUnavailable: 5, noSession: 6}
 const STORAGE = {ok: 0, openFails: 1, shortWrite: 2}
 const FAULTS = {latency: 0, weather: REPLY.ok, race: REPLY.ok, storage: STORAGE.ok}
-const NOT_SAVED = "Applied, but couldn't be saved: it's lost at the next restart"
+const NOT_SAVED = "Applied, but couldn't be saved: it's lost when this page is reloaded"
 const WIDTH = 128
 const HEIGHT = 64
 

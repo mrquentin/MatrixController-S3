@@ -122,8 +122,17 @@ describe('starting', () => {
     it('sleeps while the page gets no frames', async () => {
         const testPattern = await restart()
         expect(see(3_600_000)).toBe(testPattern)
-        expect(await runTo(3_600_000 + 2999)).toBe(testPattern)
-        expect(await runTo(3_600_000 + 3000)).not.toBe(testPattern)
+        // It ran for a second of that
+        expect(await runTo(3_600_000 + 1999)).toBe(testPattern)
+        expect(await runTo(3_600_000 + 2000)).not.toBe(testPattern)
+    })
+
+    it('gets there with a frame every few seconds', async () => {
+        await restart()
+        await runTo(9 * 12_000, 12_000)
+        expect(board.status.stage).toBe('starting')
+        await runTo(10 * 12_000, 12_000)
+        expect(board.status.stage).toBe('apps')
     })
 })
 
@@ -193,6 +202,19 @@ describe('setup mode', () => {
 })
 
 describe('on a slow computer', () => {
+    it('shows the test pattern after loading without a single frame', async () => {
+        const clockFace = see(0)
+        await restart()
+        const testPattern = see(0)
+        expect(testPattern).not.toBe(clockFace)
+        await runTo(10_000)
+
+        board.restart()
+        expect(board.status.stage).toBe('starting')
+        await board.loading
+        expect(see(15_000)).toBe(testPattern)
+    })
+
     it('starts at the test pattern, however long it takes to load', async () => {
         const clockFace = see(0)
         const release = holdLoading()
@@ -307,15 +329,15 @@ describe('orientation', () => {
     })
 
     it('needs more than half a g to change', () => {
-        const upsideDownAfterAMonth = (y: number) => {
+        const upsideDownAfterAMinute = (y: number) => {
             apps._setAccelerometer(true, 0, y, 0)
-            apps._orient(clock += 30 * 24 * 3_600_000)
+            apps._orient(clock += 60_000)
             return JSON.parse(apps.ccall('describeOrientation', 'string', [], [])!).upsideDown
         }
-        expect(upsideDownAfterAMonth(0.5)).toBe(false)
-        expect(upsideDownAfterAMonth(0.55)).toBe(true)
-        expect(upsideDownAfterAMonth(-0.5)).toBe(true)
-        expect(upsideDownAfterAMonth(-0.55)).toBe(false)
+        expect(upsideDownAfterAMinute(0.5)).toBe(false)
+        expect(upsideDownAfterAMinute(0.55)).toBe(true)
+        expect(upsideDownAfterAMinute(-0.5)).toBe(true)
+        expect(upsideDownAfterAMinute(-0.55)).toBe(false)
     })
 
     it('stays fixed in the Upright mode', async () => {
@@ -385,6 +407,17 @@ describe('orientation', () => {
         board.controls.hang = 'missing'
         await restart()
         expect(board.status.orientation.upsideDown).toBe(false)
+    })
+
+    it('also takes 400 ms to follow while the apps take over', async () => {
+        await restart()
+        await runTo(9450)
+        board.controls.hang = 'upsideDown'
+        await runTo(9800, 10)
+        expect(board.status.stage).toBe('apps')
+        expect(board.status.orientation.upsideDown).toBe(false)
+        await runTo(10_000, 10)
+        expect(board.status.orientation.upsideDown).toBe(true)
     })
 
     it('carries over from the boot screens to the apps', async () => {

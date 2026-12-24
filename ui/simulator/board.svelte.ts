@@ -33,24 +33,25 @@ export const chosenMode = (flipped: boolean): OrientationMode => flipped ? 'upsi
 // Until the first restart there is only the page's instance, which starts straight in the apps.
 let board: Matrix | null = null
 let booting = false
-// In the page's simulated time, like now
-let poweredAt = 0
+// How long the board has been running, and the page's simulated time: that also runs on without the board
+let ranMs = 0
 let now = 0
+// The board runs no further than this per frame, or a tab that was hidden for a while, or a computer that was
+// busy loading, would skip the screens in between. Enough to get anywhere on a slow computer at 10×
+const MAX_STEP_MS = 1000
 let savedMode: OrientationMode | null = null
 let described = ''
 
 /** While an instance starts. That takes real time, during which the board's clock stands still. */
 export let loading: Promise<void> | null = null
-let nextPoweredAt = 0
 
-/** Starts a board as of the simulated time at. The latest call wins: an instance still loading is dropped. */
-function powerOn(at: number, rtcMemory?: Uint8Array) {
-    nextPoweredAt = at
+/** Starts a board that has already run for sinceMs. The latest call wins: an instance still loading is dropped. */
+function powerOn(sinceMs = 0, rtcMemory?: Uint8Array) {
     const load: Promise<void> = createMatrix().then(fresh => {
         if (loading !== load) return
         if (rtcMemory) fresh.HEAPU8.set(rtcMemory, fresh._rtcMemory())
         board = fresh
-        poweredAt = nextPoweredAt
+        ranMs = sinceMs
         savedMode = null
         booting = true
     }).finally(() => {
@@ -62,12 +63,13 @@ function powerOn(at: number, rtcMemory?: Uint8Array) {
 /** Takes the power away and gives it back. */
 export function restart() {
     controls.phone = false
-    powerOn(now)
+    status.stage = 'starting'
+    powerOn()
 }
 
 export const boardMemoryBytes = () => board?.HEAPU8.byteLength ?? 0
 
-function run(matrix: Matrix, since: number, flipped: boolean) {
+function run(matrix: Matrix, flipped: boolean) {
     const [x, y, z] = gravity[controls.hang] ?? [0, 0, 0]
     matrix._setAccelerometer(controls.hang !== 'missing', x, y, z)
     matrix._setWifi(networks[controls.network], controls.phone)
@@ -76,18 +78,18 @@ function run(matrix: Matrix, since: number, flipped: boolean) {
     savedMode = mode
 
     if (booting) {
-        matrix._runBoard(since)
+        matrix._runBoard(ranMs)
         const state = matrix._boardState()
         if (state === 3) {
             // It restarted earlier than this frame, by the difference. >>> because millis() is unsigned
-            const behind = Math.floor(since) - matrix._boardMillis() >>> 0
+            const sinceMs = Math.floor(ranMs) - matrix._boardMillis() >>> 0
             const rtc = matrix._rtcMemory()
-            powerOn(poweredAt + Math.floor(since) - behind, matrix.HEAPU8.slice(rtc, rtc + matrix._rtcMemorySize()))
+            powerOn(sinceMs, matrix.HEAPU8.slice(rtc, rtc + matrix._rtcMemorySize()))
         }
         booting = state !== 2
         status.stage = state === 1 ? 'setup' : state === 2 ? 'apps' : 'starting'
     }
-    if (!booting) matrix._orient(since)
+    if (!booting) matrix._orient(ranMs)
 
     const description = matrix.ccall('describeOrientation', 'string', [], [])!
     if (description !== described) status.orientation = JSON.parse(described = description)
@@ -98,15 +100,12 @@ function run(matrix: Matrix, since: number, flipped: boolean) {
  * turned tells whether it's seen upside down, from how the panel hangs and what the firmware does about it.
  */
 export function view(apps: Matrix, pixels: number, ms: number, flipped: boolean) {
-    // Also in a hidden tab, which gets no frames, instead of catching up on hours at once
-    if (loading || ms - now > 10_000) {
-        poweredAt += ms - now
-        nextPoweredAt += ms - now
+    const matrix = board ?? apps
+    if (!loading) {
+        ranMs += Math.min(ms - now, MAX_STEP_MS)
+        run(matrix, flipped)
     }
     now = ms
-
-    const matrix = board ?? apps
-    if (!loading) run(matrix, ms - poweredAt, flipped)
     const hung = controls.hang === 'upsideDown'
     if (booting) return {heap: matrix.HEAPU8, start: matrix._boardPixels(), turned: hung}
     return {heap: apps.HEAPU8, start: pixels, turned: status.orientation.upsideDown !== hung}

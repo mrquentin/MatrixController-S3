@@ -87,6 +87,8 @@ jobs:
   simulator:
     name: Simulator
     runs-on: ubuntu-latest
+    # A test can't interrupt simulated firmware that never returns
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - id: emscripten

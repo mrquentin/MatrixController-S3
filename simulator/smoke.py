@@ -208,8 +208,11 @@ with sync_playwright() as playwright:
     page.get_by_text("Drawn upside down").wait_for()
     # The weather stands still, so its picture tells when the panel is upright again and when the apps are back
     weather = frame()
+    # Paused, so that the firmware can't follow before the change is seen
+    button("Pause").click()
     page.get_by_label("Panel hangs").select_option(label="Upright")
     changed(weather)
+    button("Resume").click()
     shows(weather)
 
     def restart():
@@ -217,10 +220,20 @@ with sync_playwright() as playwright:
         button("Restart").click()
         page.wait_for_timeout(1000)
 
+    def memory():
+        return float(re.search(r"([\d.]+) MB of WebAssembly", page.locator("body").inner_text())[1])
+
+    page_alone = memory()
     record("across a restart", restart, still=False)
+    # The restarted board has its own, and the figures are a second old at most
+    page.wait_for_timeout(1500)
+    assert memory() > page_alone * 1.5, f"{memory()} MB with a restarted board, {page_alone} MB without"
+    button("Pause").click()
+    button("Restart").click()
     page.get_by_label("Orientation").select_option(label="Upright")
-    page.get_by_text("once the board has started").wait_for()
+    page.get_by_text("once the apps are running").wait_for()
     page.get_by_label("Orientation").select_option(label="Auto")
+    button("Resume").click()
     page.get_by_label("Playback speed").select_option(label="10×")
     page.get_by_label("WiFi").select_option(label="Wrong password")
     button("Restart").click()
@@ -228,7 +241,7 @@ with sync_playwright() as playwright:
     phone = page.get_by_label("Phone on setup network")
     phone.wait_for(timeout=30000)
     button("Flip").click()
-    page.get_by_text("after the next restart").wait_for()
+    page.get_by_text("once the apps are running").wait_for()
     button("Flip").click()
     alone = frame()
     phone.check()

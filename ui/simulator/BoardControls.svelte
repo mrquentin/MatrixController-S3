@@ -49,9 +49,10 @@
         No accelerometer found at the start
     {/if}
     · Drawn {status.orientation.upsideDown ? 'upside down' : 'upright'}
-    <!-- As on the board, which has no web UI to change it in until then -->
+    <!-- As on the board, which has no web UI to change it in until then. Setup mode has no apps: there
+         it takes another restart -->
     {#if status.stage !== 'apps' && status.orientation.mode !== chosenMode(flipped)}
-        <br/>The new orientation setting applies {status.stage === 'setup' ? 'after the next restart' : 'once the board has started'}
+        <br/>The new orientation setting applies once the apps are running
     {/if}
 </p>
 

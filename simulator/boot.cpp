@@ -42,8 +42,6 @@ namespace {
 
     // Made up: about how long the board takes to join or be turned down
     constexpr uint32_t AnswerMs = 2500;
-    // More than enough for the orientation to settle
-    constexpr uint32_t MaxCatchUpMs = 10000;
     uint32_t joiningSince = 0;
 
     uint32_t runUntil = 0;
@@ -184,7 +182,6 @@ extern "C" {
             autoOrientation.begin(config.get().display.orientation);
         }
         applySavedConfig();
-        if (ms - orientedMs > MaxCatchUpMs) orientedMs = ms - MaxCatchUpMs;
         while (orientedMs != ms) autoOrientation.update(++orientedMs);
     }
 

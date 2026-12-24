@@ -39,10 +39,11 @@ namespace {
     std::string response;
     const char* error;
 
-    /// Like sendFailure() in src/apps/AppRoutes.cpp, with the reason in requestError()
+    /// Like sendFailure() in src/apps/AppRoutes.cpp, with the reason in requestError(). A Restart loses nothing
+    /// here: the page keeps the apps it runs
     bool failed(const AppManager::Result result) {
         if (result == AppManager::Result::Ok) return false;
-        error = result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost at the next restart"
+        error = result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost when this page is reloaded"
                                                        : "unknown app";
         return true;
     }
