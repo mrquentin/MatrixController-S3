@@ -20,7 +20,7 @@ namespace Storage {
         Damaged,
         /// Can't be read, or couldn't be formatted
         Unavailable,
-        /// A files upload is writing over it, or has and the board is about to restart
+        /// A files upload is writing over it, or the board is about to restart
         Replacing,
     };
 
@@ -41,8 +41,8 @@ namespace Storage {
     [[nodiscard]] bool save(const char* path, const JsonDocument& doc);
 
     /// Waits for a file being read or written, then unmounts. From here on nothing is read or saved.
-    /// Call before a files upload writes to the flash.
-    void closeForUpload();
+    /// Call before a files upload writes to the flash, and before a restart.
+    void close();
     /// Goes back to using the files after an upload that failed. written tells whether it may have
     /// changed the flash. Never formats: what's left is reported by status().
     void reopenAfterFailedUpload(bool written);

@@ -154,7 +154,7 @@ namespace Storage {
         return false;
     }
 
-    void closeForUpload() {
+    void close() {
         std::lock_guard lock(mutex);
         beforeUpload = current;
         current = Status::Replacing;

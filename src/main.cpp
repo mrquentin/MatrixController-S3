@@ -114,6 +114,7 @@ namespace {
             showStatus(display, "Restarting...", systemManager.restartNote());
         } else if (step == RestartPolicy::RestartStep::Restart) {
             // Not right after drawing, which takes long enough for an update to start meanwhile
+            Storage::close();
             ESP.restart();
         }
         return true;

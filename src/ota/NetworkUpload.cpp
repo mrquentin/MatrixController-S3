@@ -38,7 +38,7 @@ void NetworkUpload::begin() {
         _attempt = _update.claim(UpdateSource::Network, Update.size(), files);
         _startLock.unlock();
         // Update has only been set up at this point, the first write comes after this returns
-        if (files) Storage::closeForUpload();
+        if (files) Storage::close();
         if (_onProgress) _onProgress();
     });
     ArduinoOTA.onProgress([this](const unsigned int written, unsigned int) {
