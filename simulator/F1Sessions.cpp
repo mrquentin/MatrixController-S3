@@ -33,7 +33,7 @@ namespace {
         {"Qualifying", "Sprint Qualifying", 1, 0, 12},
         {"Qualifying", "Sprint Qualifying", 2, 0, 10},
         {"Qualifying", "Sprint Qualifying", 3, 0, 8},
-        {"Testing", "Day 1", 0, 0, 240},
+        {"Practice", "Day 1", 0, 0, 240},  // testing
     };
 
     // Made-up drivers and times: position, code, team colour, best lap in each qualifying part
@@ -56,6 +56,13 @@ namespace {
     int64_t timeLeft() {
         if (state != State::Running) return remaining;
         return std::max<int64_t>(0, remaining - (SystemClock::epochMs() - since));
+    }
+
+    // The laps only count while the session runs: how long it did until startedMs
+    uint32_t ranMs, startedMs;
+
+    uint32_t runningMs() {
+        return state == State::Running ? ranMs + (millis() - startedMs) : ranMs;
     }
 
     std::string isoUtc(const int64_t ms) {
@@ -99,8 +106,7 @@ namespace {
 
         if (session->laps) {
             const bool over = state == State::Finished || state == State::Closed;
-            timing["LapCount"]["CurrentLap"] = over ? session->laps
-                : state == State::NotStarted ? 1 : 1 + millis() / 15000 % session->laps;
+            timing["LapCount"]["CurrentLap"] = over ? session->laps : 1 + runningMs() / 15000 % session->laps;
             timing["LapCount"]["TotalLaps"] = session->laps;
         }
         if (session->minutes) {
@@ -126,16 +132,22 @@ namespace {
         }
     }
 
-    /// The firmware's filter without the topics its query didn't ask for: MultiViewer wouldn't
-    /// send those, but a recording or a sample may have them.
-    JsonDocument askedFor(const String& request, const JsonDocument& filter) {
+    /// The firmware's filter without what its query didn't ask for: MultiViewer wouldn't send
+    /// that, but a recording or a sample may have it.
+    JsonDocument askedFor(const String& request, JsonDocument filter) {
+        // The filter takes the clock as a whole, while the query names its fields
+        if (filter["data"]["f1LiveTimingClock"] == true) {
+            auto clock = filter["data"]["f1LiveTimingClock"].to<JsonObject>();
+            for (const char* field : {"paused", "trackTime", "systemTime"}) clock[field] = true;
+        }
         JsonDocument asked = filter;
         const auto drop = [&](JsonObjectConst from, JsonObject to) {
-            for (const JsonPairConst topic : from) {
-                if (request.find(topic.key().c_str()) == String::npos) to.remove(topic.key());
+            for (const JsonPairConst field : from) {
+                if (request.find(field.key().c_str()) == String::npos) to.remove(field.key());
             }
         };
         drop(filter["data"], asked["data"]);
+        drop(filter["data"]["f1LiveTimingClock"], asked["data"]["f1LiveTimingClock"]);
         drop(filter["data"]["f1LiveTimingState"], asked["data"]["f1LiveTimingState"]);
         return asked;
     }
@@ -157,16 +169,20 @@ int f1Response(const String& request, const int flag, const bool pitClosed, Json
 }
 
 extern "C" {
-    /// Shows a sample session (see sessions and State). The clock carries on from where it was
-    /// when only the state changes, and starts over with another session.
+    /// Shows a sample session (see sessions and State). The clock and laps carry on from where
+    /// they were when only the state changes, and start over with another session.
     EMSCRIPTEN_KEEPALIVE void selectF1Session(const int index, const int newState) {
         remaining = timeLeft();
         since = SystemClock::epochMs();
+        ranMs = runningMs();
+        startedMs = millis();
         const auto next = static_cast<State>(newState);
         const Session* chosen = &sessions[index];
-        const bool restart = chosen != session || next == State::NotStarted || remaining == 0;
-        if (next == State::Finished || next == State::Closed) remaining = 0;
-        else if (restart) remaining = chosen->minutes * 60000;
+        const bool over = next == State::Finished || next == State::Closed;
+        const bool restart = chosen != session || next == State::NotStarted;
+        if (over || restart) ranMs = 0;
+        if (over) remaining = 0;
+        else if (restart || remaining == 0) remaining = chosen->minutes * 60000;
         session = chosen;
         state = next;
         recording = false;

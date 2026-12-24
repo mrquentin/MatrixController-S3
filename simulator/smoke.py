@@ -151,11 +151,17 @@ with sync_playwright() as playwright:
     recording.set_input_files({"name": "bad.jsonl", "mimeType": "", "buffer": b"{}"})
     page.get_by_text("bad.jsonl: Line 1 has no time").wait_for()
     recording.set_input_files(root / "simulator/recordings/synthetic-qualifying.jsonl")
+    race_controls = [page.get_by_label("Sample race"), button("Cycle flags"), page.get_by_label("Pit lane closed")]
+    assert all(control.is_enabled() for control in race_controls)
     button("Play").click()
+    button("Back to samples").wait_for()
+    assert all(control.is_disabled() for control in race_controls)
     page.get_by_text("1:12 / 1:12 · Ended").wait_for(timeout=15000)
     button("Replay").click()
     page.get_by_text("· Ended").wait_for(state="detached")
     button("Back to samples").click()
+    button("Back to samples").wait_for(state="detached")
+    assert all(control.is_enabled() for control in race_controls)
     page.get_by_label("Playback speed").select_option(label="1×")
     button("Pause").click()
     # Running, but with a picture that doesn't change

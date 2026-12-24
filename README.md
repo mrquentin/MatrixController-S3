@@ -117,7 +117,8 @@ is made up, not real timing data. To record your own session, name the PC that r
 python simulator/record.py 192.168.1.20 session.jsonl    # until Ctrl+C
 ```
 
-A recording is a text file with one JSON object per line (up to 512 MB, 8 MB per line):
+A recording is a text file with one JSON object per line (up to 512 MB, where the recorder stops, and 8 MB per
+line). A last line that was cut off is ignored:
 
 ```json
 {"t": 946728000000, "response": {"data": {"f1LiveTimingState": {}, "f1LiveTimingClock": {}}}}
@@ -127,8 +128,8 @@ A recording is a text file with one JSON object per line (up to 512 MB, 8 MB per
 (Unix time), or the session clock is off. `response` is the GraphQL reply as MultiViewer sent it. Other fields
 are ignored. Each poll gets the newest reply at that time, reduced to what the firmware's query and
 filter ask for, so a field that the firmware forgets to request is missing here too. The sample race,
-session and status controls don't change a recording, but the faults in **Network and storage** apply to it.
-It starts with the first reply that gets through and runs on while others don't, so the position shown is
+session and status controls are off meanwhile, but the faults in **Network and storage** apply.
+The recording starts with the first reply that gets through and runs on while others don't, so the position shown is
 that of the last reply the app got.
 
 ### Simulator tests

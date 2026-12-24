@@ -4,7 +4,7 @@
     import Alert from '$lib/Alert.svelte'
     import BoardControls from './BoardControls.svelte'
     import {active, screen} from './bridge'
-    import F1Sessions from './F1Sessions.svelte'
+    import F1Sessions, {playback} from './F1Sessions.svelte'
     import Licences from './Licences.svelte'
     import Faults from './Faults.svelte'
     import BrowserStats from './BrowserStats.svelte'
@@ -90,7 +90,8 @@
                 </label>
             </div>
         {:else if $active === 'f1'}
-            <div class="controls">
+            <!-- A recording has its own flags and closures -->
+            <fieldset class="controls" disabled={playback.position !== null}>
                 <label>Sample race
                     <select bind:value={flag} disabled={replay}>
                         {#each flags as [value, name]}<option {value}>{name}</option>{/each}
@@ -98,7 +99,7 @@
                 </label>
                 <button aria-pressed={replay} onclick={() => { replayStart = elapsed; replay = !replay }}>Cycle flags</button>
                 <label><input type="checkbox" bind:checked={closed}/> Pit lane closed</label>
-            </div>
+            </fieldset>
             <F1Sessions/>
         {/if}
         <BoardControls bind:flipped/>
@@ -125,6 +126,7 @@
     .controls button, select { background:#25262a; padding:9px 14px; border-radius:10px; cursor:pointer; }
     .controls button:hover, select:hover { background:#36383d; }
     .controls button[aria-pressed=true] { color:#75e8b8; background:#11342a; }
+    fieldset:disabled { opacity:.5; pointer-events:none; }
     input { accent-color:#75e8b8; }
     p { font-size:13px; margin:24px 0; color:#a0a3ad; }
     @media(max-width:850px) {

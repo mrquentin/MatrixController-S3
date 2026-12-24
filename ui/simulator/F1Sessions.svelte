@@ -5,7 +5,8 @@
     let session = $state(0)
     let status = $state(1)
     let recording = $state.raw<Recording | null>(null)
-    let position = $state<number | null>(null) // null while a sample session is shown
+    /** The position in ms, null while a sample session is shown */
+    export const playback = $state({position: null as number | null})
 </script>
 
 <script lang="ts">
@@ -23,13 +24,13 @@
     let error = $state('')
 
     function showSample() {
-        position = null
+        playback.position = null
         selectSession(session, status)
     }
 
     function play() {
-        position = 0
-        playRecording(recording!, ms => position = ms)
+        playback.position = 0
+        playRecording(recording!, ms => playback.position = ms)
     }
 
     async function load() {
@@ -39,7 +40,7 @@
         error = ''
         try {
             const loaded = await readRecording(file)
-            if (position !== null) showSample()
+            if (playback.position !== null) showSample()
             recording = loaded
         } catch (reason) {
             error = `${file.name}: ${reason instanceof Error ? reason.message : reason}`
@@ -56,12 +57,12 @@
 
 <div class="controls">
     <label>Sample session
-        <select bind:value={session} onchange={showSample} disabled={position !== null}>
+        <select bind:value={session} onchange={showSample} disabled={playback.position !== null}>
             {#each sessions as name, value}<option {value}>{name}</option>{/each}
         </select>
     </label>
     <label>Session status
-        <select bind:value={status} onchange={showSample} disabled={position !== null}>
+        <select bind:value={status} onchange={showSample} disabled={playback.position !== null}>
             {#each statuses as name, value}<option {value}>{name}</option>{/each}
         </select>
     </label>
@@ -70,11 +71,11 @@
     <button onclick={() => input.click()} disabled={loading}>{loading ? 'Reading…' : 'Open recording'}</button>
     <input bind:this={input} onchange={load} type="file" accept=".jsonl,.json" aria-label="F1 recording" hidden/>
     {#if recording}
-        <button onclick={play}>{position === null ? 'Play' : 'Replay'}</button>
-        {#if position !== null}<button onclick={showSample}>Back to samples</button>{/if}
+        <button onclick={play}>{playback.position === null ? 'Play' : 'Replay'}</button>
+        {#if playback.position !== null}<button onclick={showSample}>Back to samples</button>{/if}
         <span class="file">{recording.name}</span>
         <output aria-label="Recording position">
-            {time(position ?? 0)} / {time(recording.duration)}{position === recording.duration ? ' · Ended' : ''}
+            {time(playback.position ?? 0)} / {time(recording.duration)}{playback.position === recording.duration ? ' · Ended' : ''}
         </output>
     {/if}
 </div>

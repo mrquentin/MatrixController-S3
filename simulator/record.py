@@ -18,15 +18,21 @@ TOP_DRIVERS = " TimingData DriverList"
 MESSAGES = " RaceControlMessages"
 QUERY = "{ f1LiveTimingState { ", " } f1LiveTimingClock { paused trackTime systemTime } }"
 
+# The simulator refuses larger files, see ui/simulator/recording.ts
+MAX_SIZE = 512 * 1024 * 1024
+
 # Ask MultiViewer directly, like the board, even when the system has a proxy
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def shows_top_drivers(reply):
     """Whether the firmware asks for TimingData after this reply. It is too large to always record."""
-    state = (reply.get("data") or {}).get("f1LiveTimingState") or {}
-    info = state.get("SessionInfo") or {}
-    kind, name = info.get("Type") or "", info.get("Name") or ""
+    info = reply
+    for key in ("data", "f1LiveTimingState", "SessionInfo"):
+        info = info.get(key) if isinstance(info, dict) else None
+    if not isinstance(info, dict):
+        return False
+    kind, name = (info[key] if isinstance(info.get(key), str) else "" for key in ("Type", "Name"))
     return "Practice" in kind or "Qualifying" in kind or "Qualifying" in name or "Shootout" in name
 
 
@@ -44,6 +50,8 @@ def record(url, output):
     last = None
     top_drivers = False
     count = 0
+    size = 0
+    now = 0
     while True:
         started = time.monotonic()
         try:
@@ -51,10 +59,16 @@ def record(url, output):
         except (OSError, http.client.HTTPException, ValueError) as error:
             print(f"\nNo reply from {url}: {error}")
         else:
-            now = time.time_ns() // 1_000_000
+            # The simulator refuses times that go back, as this PC's clock may when it is corrected
+            now = max(now, time.time_ns() // 1_000_000)
             top_drivers = shows_top_drivers(reply)
             if reply != last:
-                output.write(json.dumps({"t": now, "response": reply}, separators=(",", ":")) + "\n")
+                line = json.dumps({"t": now, "response": reply}, separators=(",", ":")) + "\n"
+                size += len(line)  # json.dumps only writes ASCII
+                if size > MAX_SIZE:
+                    print("\nStopped: this recording is as large as the simulator can open (512 MB).")
+                    return
+                output.write(line)
                 output.flush()
                 last = reply
                 count += 1

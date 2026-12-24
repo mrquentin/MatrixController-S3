@@ -79,6 +79,47 @@ describe('sample sessions', () => {
     })
 })
 
+describe('laps', () => {
+    const lap = (frame: Uint8Array) => picture(rows(frame, 0, BAND_TOP))
+
+    it.each([
+        ['race', 'suspended'], ['race', 'playerPaused'], ['sprint', 'suspended'], ['sprint', 'playerPaused'],
+    ] as const)('%s: stop and carry on where they were (%s)', async (name, state) => {
+        const uninterrupted = await startF1()
+        uninterrupted.select(SESSIONS[name])
+        const lap1 = lap(uninterrupted.run(5000))
+        const lap2 = lap(uninterrupted.run(17_000))
+        const lap3 = lap(uninterrupted.run(15_000))
+        expect(new Set([lap1, lap2, lap3]).size).toBe(3)
+
+        const panel = await startF1()
+        panel.select(SESSIONS[name])
+        panel.run(22_000)
+        panel.select(SESSIONS[name], STATES[state])
+        expect(lap(panel.run(100_000))).toBe(lap2)
+        panel.select(SESSIONS[name])
+        expect(lap(panel.run(2000))).toBe(lap2)
+        expect(lap(panel.run(13_000))).toBe(lap3)
+    })
+
+    it('start over with a session that is new, over or not started', async () => {
+        const fresh = await startF1()
+        fresh.select(SESSIONS.sprint)
+        const lap1 = lap(fresh.run(5000))
+
+        const panel = await startF1()
+        panel.run(40_000)
+        for (const before of [STATES.beforeStart, STATES.finished, STATES.closed]) {
+            panel.select(SESSIONS.sprint)
+            expect(lap(panel.run(5000))).toBe(lap1)
+            panel.run(40_000)
+            panel.select(SESSIONS.sprint, before)
+            panel.run(5000)
+        }
+        expect(lap(panel.run(0))).not.toBe(lap1) // closed: the last lap
+    })
+})
+
 describe('session clock', () => {
     it('only counts down while the session runs', async () => {
         for (const state of [STATES.beforeStart, STATES.suspended, STATES.playerPaused, STATES.finished, STATES.closed]) {
@@ -215,6 +256,51 @@ describe('playback', () => {
         expect(() => panel.run(2000)).not.toThrow()
     })
 
+    it.each([
+        ['an object', '{"valueOf":null,"toString":null}'],
+        ['a deeply nested list', '['.repeat(100_000) + ']'.repeat(100_000)],
+        ['text', '"soon"'], ['empty text', '""'], ['infinite', '1e999'], ['nothing', 'null'], ['zero', '0'],
+    ])('survives a systemTime that is %s', async (_, systemTime) => {
+        const state = '{"SessionInfo":{"Type":"Race","Name":"Race"},"TrackStatus":{"Status":1}}'
+        const recording = await readRecording(file(
+            `{"t":0,"response":{"data":{"f1LiveTimingState":${state},"f1LiveTimingClock":{"systemTime":${systemTime}}}}}`))
+        const panel = await startF1()
+        panel.play(recording)
+        expect(() => panel.run(2000)).not.toThrow()
+        panel.select(SESSIONS.sprint)
+        const other = await startF1()
+        other.select(SESSIONS.sprint)
+        expect(picture(panel.run(5000))).toBe(picture(other.run(5000)))
+    })
+
+    it('only moves a systemTime that is a number', async () => {
+        const played = async (systemTime: unknown) => {
+            const response = {data: {f1LiveTimingClock: {systemTime}}}
+            const reply = player(await readRecording(file(JSON.stringify({t: 1000, response}))), () => {})(5000)
+            return JSON.parse(reply).data.f1LiveTimingClock.systemTime
+        }
+        expect(await played(900)).toBe(4900)
+        expect(await played('900')).toBe(4900)
+        for (const other of [{valueOf: null, toString: null}, [900], true, null, 'soon', '', 0]) {
+            expect(await played(other)).toEqual(other)
+        }
+    })
+
+    it('never throws, whatever goes wrong', async () => {
+        const recording = await readRecording(file('{"t":0,"response":{"data":{}}}'))
+        expect(player(recording, () => { throw new Error('page') })(0)).toBe('')
+    })
+
+    it('answers with the newest reply', async () => {
+        const times = [100, 100, 200, 350, 350, 350, 900]
+        const recording = await readRecording(file(times.map((t, i) => `{"t":${t},"response":{"data":${i}}}`).join('\n')))
+        const reply = player(recording, () => {})
+        for (const position of [0, 99, 100, 249, 250, 251, 799, 800, 5000]) {
+            const newest = times.findLastIndex(t => t - 100 <= position)
+            expect(JSON.parse(reply(position)).data).toBe(newest)
+        }
+    })
+
     it('plays a reply larger than the memory WebAssembly starts with', async () => {
         const [first] = readFileSync(SAMPLE, 'utf8').split('\n')
         const entry = JSON.parse(first)
@@ -238,10 +324,23 @@ describe('recording files', () => {
     })
 
     it.each([
+        ['cut off', '{"t":1,"resp'],
+        ['cut off within a character', new Uint8Array([34, 0xc3])],
+    ])('ignores a last line that was %s', async (_, end) => {
+        const whole = `{"t":0,"response":${reply}}\n`
+        const recording = await readRecording(new File([whole, end], 'test.jsonl'))
+        expect(recording.replies.map(({t}) => t)).toEqual([0])
+        await expect(readRecording(new File([whole, end, '\n'], 'test.jsonl'))).rejects.toThrow(/Line 2 isn't valid JSON/)
+        await expect(readRecording(new File([end], 'test.jsonl'))).rejects.toThrow(/Line 1 isn't valid JSON/)
+    })
+
+    it.each([
         ['an empty file', '', /empty/],
         ['only blank lines', '\n \n', /empty/],
         ['text', 'hello', /Line 1 isn't valid JSON/],
-        ['a line cut off', `{"t":0,"response":${reply}}\n{"t":1,"resp`, /Line 2 isn't valid JSON/],
+        ['a line cut off in the middle', `{"t":0,"response":${reply}}\n{"t":1,"resp\n{"t":2,"response":${reply}}`,
+            /Line 2 isn't valid JSON/],
+        ['times too far apart', `{"t":-1e308,"response":${reply}}\n{"t":1e308,"response":${reply}}`, /too far apart/],
         ['invalid UTF-8', new Uint8Array([34, 0xff, 34]), /Line 1 isn't valid JSON/],
         ['a JSON array', `[{"t":0,"response":${reply}}]`, /Line 1 has no time/],
         ['no time', `{"response":${reply}}`, /Line 1 has no time/],

@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
+import contextlib
 import io
 import json
 import re
@@ -40,7 +41,7 @@ class RecorderTest(unittest.TestCase):
         output = io.StringIO()
         waits = [None] * (len(answers) - 1) + [KeyboardInterrupt]
         with mock.patch("record.time.sleep", side_effect=waits), mock.patch("builtins.print"):
-            with self.assertRaises(KeyboardInterrupt):
+            with contextlib.suppress(KeyboardInterrupt):
                 record.record(f"http://127.0.0.1:{server.server_port}/api/graphql", output)
         return [json.loads(line) for line in output.getvalue().splitlines()], queries
 
@@ -60,6 +61,29 @@ class RecorderTest(unittest.TestCase):
         _, queries = self.record(session("Race"), session("Practice"), session("Qualifying"), session("Race"))
         self.assertEqual([("TimingData" in query) for _, _, query in queries], [False, False, True, True])
         self.assertEqual({(path, kind) for path, kind, _ in queries}, {("/api/graphql", "application/json")})
+
+    def test_carries_on_after_replies_of_unexpected_types(self):
+        def info(value):
+            return {"data": {"f1LiveTimingState": {"SessionInfo": value}}}
+
+        replies = [{"data": 1}, {"data": "x"}, {"data": [1]}, {"data": {"f1LiveTimingState": "x"}}, info("Practice"),
+                   info(["Practice"]), info({"Type": 1, "Name": None}), info({"Type": ["Practice"]}), session("Race")]
+        lines, queries = self.record(*replies)
+        self.assertEqual([line["response"] for line in lines], replies)
+        self.assertFalse(any("TimingData" in query for _, _, query in queries))
+
+    def test_time_never_goes_back(self):
+        with mock.patch("record.time.time_ns", side_effect=[5_000_000_000, 3_000_000_000, 6_000_000_000]):
+            lines, _ = self.record(*(session("Race", lap) for lap in range(3)))
+        self.assertEqual([line["t"] for line in lines], [5000, 5000, 6000])
+
+    def test_stops_before_the_file_is_too_large_to_open(self):
+        replies = [session("Race", lap) for lap in range(4)]
+        size = len(json.dumps({"t": 1_700_000_000_000, "response": replies[0]}, separators=(",", ":"))) + 1
+        with mock.patch("record.MAX_SIZE", 2 * size):
+            lines, queries = self.record(*replies)
+        self.assertEqual([line["response"] for line in lines], replies[:2])
+        self.assertEqual(len(queries), 3)
 
     def test_query_is_the_firmwares(self):
         source = (Path(__file__).parents[1] / "src/apps/F1Timing.cpp").read_text(encoding="utf-8")

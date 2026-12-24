@@ -38,6 +38,8 @@ export async function readRecording(file: File): Promise<Recording> {
             // Allow empty lines, such as one at the end
             if (bytes.subarray(start, end).some(byte => byte > 32)) entry = parseLine(bytes, start, end)
         } catch {
+            // The recorder was stopped while writing: only the reply it was at is lost
+            if (newline < 0 && replies.length) break
             throw new Error(`Line ${line} isn't valid JSON. Each line needs one {"t": …, "response": …} object.`)
         }
         if (entry !== undefined) {
@@ -57,30 +59,44 @@ export async function readRecording(file: File): Promise<Recording> {
         }
     }
     if (!replies.length) throw new Error('This recording is empty.')
-    return {name: file.name, bytes, replies, duration: replies.at(-1)!.t - replies[0].t}
+    const duration = replies.at(-1)!.t - replies[0].t
+    if (!Number.isFinite(duration)) throw new Error('The times in this recording are too far apart.')
+    return {name: file.name, bytes, replies, duration}
 }
 
 /**
  * Answers the firmware's polls from a recording: with the newest reply at that point, counted on the
  * simulated clock from the first poll that gets through. The last reply stays once the recording is over.
+ * Never throws: the caller is WebAssembly, and an error passing through it would stop the panel for good.
  */
 export function player({bytes, replies, duration}: Recording, onPosition: (ms: number) => void) {
     let startedAt: number | undefined
     return (epoch: number) => {
-        startedAt ??= epoch
-        const position = epoch - startedAt
-        onPosition(Math.min(position, duration))
-        const first = replies[0].t
-        const {start, end} = replies.findLast(reply => reply.t - first <= position) ?? replies[0]
-        const {response} = parseLine(bytes, start, end)
-        // MultiViewer pairs its track time with systemTime. Move that to when playback started, or the
-        // session clock would be off by the recording's age. GraphQL may send it as a string
-        const clock = response.data?.f1LiveTimingClock
-        if (clock?.systemTime) clock.systemTime = Math.round(Number(clock.systemTime) + startedAt - first)
         try {
+            startedAt ??= epoch
+            const position = epoch - startedAt
+            onPosition(Math.min(position, duration))
+            const first = replies[0].t
+            // The newest reply is at low or after it, but before high
+            let low = 0
+            let high = replies.length
+            while (high - low > 1) {
+                const middle = Math.floor((low + high) / 2)
+                if (replies[middle].t - first <= position) low = middle
+                else high = middle
+            }
+            const {response} = parseLine(bytes, replies[low].start, replies[low].end)
+            // MultiViewer pairs its track time with systemTime. Move that to when playback started, or the
+            // session clock would be off by the recording's age. GraphQL may send it as a string. The
+            // firmware ignores 0, so that stays too
+            const clock = response.data?.f1LiveTimingClock
+            const sent = clock?.systemTime
+            const systemTime = typeof sent === 'string' ? Number(sent) : sent
+            if (Number.isFinite(systemTime) && systemTime !== 0)
+                clock.systemTime = Math.round(systemTime + startedAt - first)
             return JSON.stringify(response)
         } catch {
-            return '' // nested too deeply to write out, and the board couldn't read it either
+            return '' // such as a reply nested too deeply to write out, which the board couldn't read either
         }
     }
 }
