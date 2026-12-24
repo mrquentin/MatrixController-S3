@@ -7,6 +7,40 @@ a clock, weather, live F1 timing (from MultiViewer) and scrolling text, set up f
 - `ui/`: the web UI (Svelte), built into the firmware as `include/ui/*.h`
 - `android/`: a small Android app that shows the web UI full screen (see below)
 - `test/`: firmware unit tests, run on the computer
+- `simulator/`, `ui/simulator/`: browser simulator for the firmware apps
+
+## Running without a board
+
+With Node.js 22+, Python 3, PlatformIO and an active [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)
+(tested with 4.0.23), run these commands from the repository root.
+
+```sh
+npm ci --prefix ui
+npm run simulator
+```
+
+The simulator opens in your browser. Choose **Show** to switch apps or select an app's name
+to edit its settings. Changes are stored locally in that browser. The panel can be flipped,
+paused, sped up, shown fullscreen, saved as a PNG or recorded in browsers with MediaRecorder.
+Vite reloads UI edits automatically. Restart the command after changing C++.
+
+For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/index.html`
+in a browser. The file includes the WebAssembly and UI and works offline.
+
+The simulator compiles AppManager, all four apps, their settings and drawing code from
+`src/`. The build puts `simulator/include/` first on the include path to substitute browser
+adapters for board dependencies. Clock uses browser time. Weather and F1 use local sample
+responses, so changing the city or MultiViewer address makes no network requests.
+Choose weather conditions, switch race flags, cycle through a sample sequence or close the pit lane.
+WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board.
+
+To check the standalone build with Chromium after `npm run simulator:build`:
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+python simulator/smoke.py
+```
 
 ## Building and flashing
 

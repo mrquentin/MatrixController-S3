@@ -3,6 +3,8 @@
   "private": true,
   "description": "Release tooling only: the web UI is its own project in ui/, the firmware is built with PlatformIO",
   "scripts": {
+    "simulator": "python simulator/build.py && npm --prefix ui run simulator",
+    "simulator:build": "python simulator/build.py && npm --prefix ui run simulator:build",
     "release": "semantic-release"
   },
   "devDependencies": {

@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "simulator": "vite --config simulator/vite.config.ts --open",
+    "simulator:build": "vite build --config simulator/vite.config.ts",
     "dev": "vite",
     "build": "vite build",
     "dump": "python ./hexdump.py",

@@ -1,4 +1,5 @@
 .pio
+/ui/simulator/generated/matrix.mjs
 
 # Written at build time by version.py
 include/FirmwareVersion.h

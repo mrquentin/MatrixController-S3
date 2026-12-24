@@ -1,0 +1,124 @@
+#include <emscripten.h>
+#include <algorithm>
+#include <ctime>
+#include <fstream>
+#include "apps/AppManager.h"
+#include "apps/ClockApp.h"
+#include "apps/TextApp.h"
+#include "apps/F1App.h"
+#include "apps/WeatherApp.h"
+#include "display/DisplayConfig.h"
+#include "net/HttpJson.h"
+#include "SystemClock.h"
+#include "Log.h"
+
+namespace {
+    struct Panel final : IDisplay {
+        Color pixels[PanelWidth * PanelHeight]{};
+        uint16_t width() const override { return PanelWidth; }
+        uint16_t height() const override { return PanelHeight; }
+        void setPixel(int16_t x, int16_t y, Color color) override {
+            if (x >= 0 && x < width() && y >= 0 && y < height()) pixels[y * width() + x] = color;
+        }
+        void fill(Color color) override { std::fill_n(pixels, width() * height(), color); }
+        void present() override {} // JS reads the completed buffer after render returns.
+    } panel;
+    static_assert(sizeof(Color) == 3);
+
+    constexpr auto path = "/apps.json";
+    AppManager apps(path);
+    ClockApp clockApp;
+    WeatherApp weather;
+    F1App race;
+    TextApp message;
+    uint32_t elapsed;
+    int64_t epoch;
+    int condition, flag;
+    bool closed;
+    std::string response;
+}
+
+uint32_t millis() { return elapsed; }
+bool SystemClock::synced() { return true; }
+int64_t SystemClock::epochMs() { return epoch; }
+extern "C" time_t __wrap_time(time_t* dest) {
+    const time_t now = epoch / 1000;
+    if (dest) *dest = now;
+    return now;
+}
+void Log::printf(const char*, ...) {}
+
+int fetchJson(const String& url, JsonDocument& doc, JsonDocument*) {
+    if (url.find("geocoding") != String::npos) {
+        // Omit name so WeatherApp uses the configured city.
+        doc["results"][0]["latitude"] = 45;
+        return HTTP_CODE_OK;
+    }
+    const bool imperial = url.find("fahrenheit") != String::npos;
+    const int temp = condition == 71 ? -5 : condition == 0 ? 24 : 14;
+    const auto degrees = [imperial](int c) { return imperial ? c * 1.8 + 32 : c; };
+    auto current = doc["current"].to<JsonObject>();
+    current["temperature_2m"] = degrees(temp);
+    current["relative_humidity_2m"] = condition == 0 ? 45 : 84;
+    current["weather_code"] = condition;
+    current["wind_speed_10m"] = imperial ? 10 : 16;
+    doc["daily"]["temperature_2m_max"][0] = degrees(temp + 3);
+    doc["daily"]["temperature_2m_min"][0] = degrees(temp - 6);
+    return HTTP_CODE_OK;
+}
+
+int postJson(const String&, const String&, JsonDocument& doc, JsonDocument*, HttpOptions) {
+    auto timing = doc["data"]["f1LiveTimingState"].to<JsonObject>();
+    timing["SessionInfo"]["Meeting"]["Name"] = "Canadian Grand Prix";
+    timing["SessionInfo"]["Type"] = "Race";
+    timing["SessionInfo"]["Name"] = "Race";
+    timing["SessionStatus"]["Status"] = "Started";
+    timing["TrackStatus"]["Status"] = flag;
+    timing["LapCount"]["CurrentLap"] = 1 + (elapsed / 15000) % 70;
+    timing["LapCount"]["TotalLaps"] = 70;
+    if (closed) timing["RaceControlMessages"]["Messages"][0]["Message"] = "PIT LANE CLOSED";
+    return HTTP_CODE_OK;
+}
+
+extern "C" {
+    EMSCRIPTEN_KEEPALIVE void initPanel(const char* saved) {
+        std::ofstream(path) << saved;
+        apps.add(clockApp);
+        apps.add(weather);
+        apps.add(race);
+        apps.add(message);
+        apps.begin();
+    }
+
+    EMSCRIPTEN_KEEPALIVE const char* requestApps(const char* action, const char* body) {
+        JsonDocument input, output;
+        if (deserializeJson(input, body)) return nullptr;
+        const char* id = input["id"] | "";
+        const std::string_view op(action);
+        if (op == "describe") {
+            apps.describe(output.to<JsonObject>());
+            output["width"] = PanelWidth;
+            output["height"] = PanelHeight;
+        } else if (op == "activate") {
+            if (apps.activate(id) != AppManager::Result::Ok) return nullptr;
+        } else if (op == "configure") {
+            if (apps.setConfig(id, input["config"], output["config"].to<JsonObject>()) != AppManager::Result::Ok)
+                return nullptr;
+        } else return nullptr;
+        response.clear();
+        serializeJson(output, response);
+        return response.c_str();
+    }
+
+    EMSCRIPTEN_KEEPALIVE const Color* frame(uint32_t ms, double wallTime, int code, int status, bool pit) {
+        elapsed = ms;
+        epoch = static_cast<int64_t>(wallTime);
+        const bool changed = condition != code || flag != status || closed != pit;
+        condition = code;
+        flag = status;
+        closed = pit;
+        PeriodicTask::tick(ms, changed);
+        apps.render(panel, ms);
+        return panel.pixels;
+    }
+}
