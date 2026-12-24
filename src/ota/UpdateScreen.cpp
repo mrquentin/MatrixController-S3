@@ -22,14 +22,13 @@ bool UpdateScreen::draw(IDisplay& display, const uint32_t now) {
     // simply carries on. A file system update writes over the files in place, so those may be gone
     if (_update.state() == FirmwareUpdate::State::Failed && _update.attempt() != _shownFailure) {
         _shownFailure = _update.attempt();
-        _failureShownAtMs = now | 1;
+        _showingFailure = true;
+        _failureShownAtMs = now;
         showStatus(display, "Update failed", _update.replacesFiles() ? "Files incomplete" : "Nothing changed",
                    "See the web page");
     }
-    if (_failureShownAtMs == 0) return false;
-    if (now - _failureShownAtMs < FailureScreenMs) return true;
-    _failureShownAtMs = 0;
-    return false;
+    if (_showingFailure && now - _failureShownAtMs >= FailureScreenMs) _showingFailure = false;
+    return _showingFailure;
 }
 
 void UpdateScreen::drawProgress(IDisplay& display) {
