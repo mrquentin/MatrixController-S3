@@ -46,7 +46,7 @@ FrameMirror::Answer FrameMirror::request(const uint32_t now) {
     if (!_latest) return {nullptr, "The panel hasn't drawn a new picture yet"};
     // Signed: the loop task's now may be a moment newer
     if (static_cast<int32_t>(now - _latestMs) > static_cast<int32_t>(StaleAfterMs)) {
-        return {nullptr, "The panel has stopped drawing"};
+        return {nullptr, "The panel hasn't drawn anything new for a moment"};
     }
     if (_sending >= MaxSending) return {nullptr, "Too many people are watching"};
     ++_sending;

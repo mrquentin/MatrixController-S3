@@ -2,8 +2,6 @@
     import {ledPanel} from "./led";
     import {watchPanel, type PanelFrame} from "./mirror";
 
-    let { title = "What the panel shows now" }: { title?: string } = $props();
-
     let open = $state(false);
     let hidden = $state(document.hidden);
     let live = $state(false);
@@ -35,7 +33,7 @@
     <h2 class="section-header">Live view</h2>
     <div class="grouped">
         <button type="button" class="grouped-row pressable-row w-full text-left" aria-expanded={open} onclick={() => open = !open}>
-            <span>{title}</span>
+            <span>What the panel shows now</span>
             <span class="row-value text-primary">{open ? 'Hide' : 'Show'}</span>
         </button>
         {#if open}

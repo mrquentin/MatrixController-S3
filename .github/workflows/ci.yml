@@ -87,6 +87,8 @@ jobs:
   simulator:
     name: Simulator
     runs-on: ubuntu-latest
+    # Boards don't run it, so it blocks pull requests but not releases
+    continue-on-error: ${{ github.event_name != 'pull_request' }}
     # A test can't interrupt simulated firmware that never returns
     timeout-minutes: 20
     steps:

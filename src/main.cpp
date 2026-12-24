@@ -84,7 +84,10 @@ namespace {
         MDNS.begin(Hostname);
 
         // Uploads from PlatformIO block loop(), so they draw their own progress
-        networkUpload.onProgress([] { updateScreen.drawProgress(display); });
+        networkUpload.onProgress([] {
+            updateScreen.drawProgress(display);
+            frameStats.pause();
+        });
         networkUpload.begin();
 
         addWebUiRoutes(server);

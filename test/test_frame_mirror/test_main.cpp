@@ -173,7 +173,7 @@ void test_a_stuck_panel_does_not_pass_for_live() {
     // Watched all along, but nothing is drawn any more
     for (; now <= FrameMirror::StaleAfterMs; now += 100) TEST_ASSERT_NOT_NULL(mirror.request(now).frame.get());
     for (; now < 10000; now += 100) {
-        TEST_ASSERT_EQUAL_STRING("The panel has stopped drawing", mirror.request(now).problem);
+        TEST_ASSERT_EQUAL_STRING("The panel hasn't drawn anything new for a moment", mirror.request(now).problem);
     }
     drawFrame(mirror, Colors::Green, now);
     TEST_ASSERT_TRUE(allPixels(*mirror.request(now).frame, Colors::Green));

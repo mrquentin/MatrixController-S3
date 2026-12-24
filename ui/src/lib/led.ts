@@ -4,13 +4,6 @@ const RADIUS = 4;
 const BACKGROUND = '#08090b';
 const UNLIT = '#191b20';
 
-export interface LedOptions {
-    // Turned by 180°
-    flipped?: boolean;
-    // Percent
-    brightness?: number;
-}
-
 /** Sizes the canvas for the panel and draws it unlit. Returns a function that shows a frame: red, green
  *  and blue bytes, row by row from the top left. Only the dots that changed are drawn again. */
 export function ledPanel(canvas: HTMLCanvasElement, width: number, height: number) {
@@ -30,12 +23,11 @@ export function ledPanel(canvas: HTMLCanvasElement, width: number, height: numbe
     ctx.fillStyle = UNLIT;
     ctx.fill(dots);
 
-    return (rgb: Uint8Array, {flipped = false, brightness = 100}: LedOptions = {}) => {
+    return (rgb: Uint8Array) => {
         for (let i = 0; i < pixels.length; i += 3) {
-            const p = flipped ? pixels.length - i - 3 : i;
-            const r = Math.round(rgb[p] * brightness / 100);
-            const g = Math.round(rgb[p + 1] * brightness / 100);
-            const b = Math.round(rgb[p + 2] * brightness / 100);
+            const r = rgb[i];
+            const g = rgb[i + 1];
+            const b = rgb[i + 2];
             if (pixels[i] === r && pixels[i + 1] === g && pixels[i + 2] === b) continue;
             pixels[i] = r;
             pixels[i + 1] = g;

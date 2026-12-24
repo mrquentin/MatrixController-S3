@@ -294,5 +294,14 @@ describe('failing storage', () => {
         expect((await apiRequest(ENDPOINTS.APP_ACTIVE, 'POST', {id: 'text'})).error).toBe(NOT_SAVED)
         expect((await apiRequest(ENDPOINTS.APPS)).data).toMatchObject({active: 'text'})
         expect((await (await reload()).apiRequest(ENDPOINTS.APPS)).data).toMatchObject({active: 'f1'})
+
+        // Nor does a failed save undo what another tab saved
+        const other = await reload()
+        await apiRequest(ENDPOINTS.APP_ACTIVE, 'POST', {id: 'weather'}) // still fails
+        setFaults(0, REPLY.ok, REPLY.ok, STORAGE.ok)
+        await apiRequest(ENDPOINTS.APP_ACTIVE, 'POST', {id: 'weather'})
+        other.setFaults(0, REPLY.ok, REPLY.ok, STORAGE.full)
+        expect((await other.apiRequest(ENDPOINTS.APP_ACTIVE, 'POST', {id: 'text'})).error).toBe(NOT_SAVED)
+        expect((await (await reload()).apiRequest(ENDPOINTS.APPS)).data).toMatchObject({active: 'weather'})
     })
 })

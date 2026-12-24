@@ -107,7 +107,7 @@
         <BrowserStats/>
         <p>128 × 64 LEDs · Browser time · Settings saved on this device</p>
         <!-- Only on the development server with a board address (see vite.config.ts): the built file never uses the network -->
-        {#if import.meta.env.DEV && import.meta.env.VITE_BOARD}<PanelMirror title="Real panel at {import.meta.env.VITE_BOARD}"/>{/if}
+        {#if import.meta.env.DEV && import.meta.env.VITE_BOARD}<p>Real panel at {import.meta.env.VITE_BOARD}</p><PanelMirror/>{/if}
         <Licences/>
     </section>
     <aside><Apps config={null}/></aside>

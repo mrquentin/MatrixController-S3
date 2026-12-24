@@ -48,9 +48,15 @@ export function playRecording(recording: Recording, onPosition: (ms: number) => 
 export function screen(canvas: HTMLCanvasElement) {
     const {width, height} = describe()
     const show = ledPanel(canvas, width, height)
+    const seen = new Uint8Array(width * height * 3)
     return (ms: number, epoch: number, weather: number, flag: number, closed: boolean, flipped: boolean, brightness: number) => {
         const {heap, start, turned} = view(matrix, matrix._frame(ms, epoch, weather, flag, closed), ms, flipped)
-        show(heap.subarray(start, start + width * height * 3), {flipped: turned, brightness})
+        for (let i = 0; i < seen.length; i++) {
+            // Turned by 180°: the pixels from the last to the first, each still red, green, blue
+            const from = turned ? seen.length - 3 - i + 2 * (i % 3) : i
+            seen[i] = Math.round(heap[start + from] * brightness / 100)
+        }
+        show(seen)
     }
 }
 
@@ -65,11 +71,13 @@ export async function apiRequest<T>(url: string, method = 'GET', body?: unknown)
         if (method !== 'POST' || ![ENDPOINTS.APP_ACTIVE, ENDPOINTS.APP_CONFIG].includes(url))
             throw new Error('Unsupported simulator request')
         try {
-            return {data: call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body), error: null}
+            const data = call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body)
+            // Not after an error: another tab may have saved something newer meanwhile
+            localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
+            return {data, error: null}
         } finally {
             // Also after an error: a change that couldn't be saved still applies until the next load
             active.set(describe().active ?? '')
-            localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
         }
     } catch (error) {
         return {data: null, error: error instanceof Error ? error.message : String(error)}
