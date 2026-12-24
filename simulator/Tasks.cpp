@@ -81,7 +81,7 @@ BaseType_t xTaskCreatePinnedToCore(void (*entry)(void*), const char* name, uint3
     task->argument = argument;
     *handle = task.get();
     tasks.push_back(std::move(task));
-    return pdTRUE;
+    return pdPASS;
 }
 
 void xTaskNotifyGive(const TaskHandle_t task) {
