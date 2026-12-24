@@ -68,15 +68,12 @@ void SystemManager::describe(const JsonObject out) const {
 }
 
 void SystemManager::scheduleRestart(const std::string& note, const uint32_t delayMs) {
-    // Only the first request counts: the note must not change while loop() is showing it
-    if (restartPending()) return;
+    // Only the first request counts: the web server's task and loop() may both ask at once, and the
+    // note must not change while loop() is showing it
+    if (_restartClaimed.exchange(true)) return;
     _restartNote = note;
+    // Last, because it's what tells loop() that the note can be read.
     // 0 means "none scheduled", so never store it as a deadline
     _restartAtMs = (millis() + delayMs) | 1;
     LOGF("Restart scheduled in %u ms\n", static_cast<unsigned>(delayMs));
-}
-
-void SystemManager::restartIfDue(const uint32_t now) const {
-    const uint32_t restartAt = _restartAtMs;
-    if (restartAt != 0 && static_cast<int32_t>(now - restartAt) >= 0) ESP.restart();
 }

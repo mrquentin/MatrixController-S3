@@ -1,9 +1,12 @@
 <script lang="ts">
-    import type {AppConfig, AppField, AppInfo} from "$lib/interfaces";
+    import type {AppConfig, AppField, AppInfo, AppsState} from "$lib/interfaces";
     import {apiRequest} from "$lib/api";
+    import type {Failure} from "$lib/failures";
+    import {appForm} from "$lib/services/form.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
     import {byteLength} from "$lib/format";
+    import Alert from "$lib/Alert.svelte";
     import PageHeader from "$lib/PageHeader.svelte";
     import SegmentedControl from "$lib/SegmentedControl.svelte";
     import SaveBar from "$lib/SaveBar.svelte";
@@ -11,22 +14,19 @@
     import BackButton from "$lib/BackButton.svelte";
 
     // Form generated from the app's schema, so new firmware apps need no UI code
-    let { app, active, onActivate, onBack, onSaved }: {
+    let { app, active, failure, onRetry, onActivate, onBack }: {
         app: AppInfo,
         active: boolean,
+        // Why showing the app on the panel or loading the apps failed
+        failure: Failure | null,
+        onRetry?: () => void,
         onActivate: () => void,
-        onBack: () => void,
-        onSaved: (config: AppConfig) => void
+        onBack: () => void
     } = $props();
 
     // svelte-ignore state_referenced_locally
-    let values = $state<AppConfig>({ ...app.config });
-    let error = $state<string | null>(null);
-
-    // The board writes colors as "#FF8800" while the picker reports "#ff8800"
-    function same(field: AppField, a: unknown, b: unknown): boolean {
-        return field.type === 'color' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b;
-    }
+    const form = appForm(app.id);
+    let values = $derived(form.values!);
 
     // Longer texts (a scrolling message) get a box that grows instead of a single line
     const MULTILINE_ABOVE = 64;
@@ -43,7 +43,6 @@
         return null;
     }
 
-    let dirty = $derived(app.schema.some(f => !same(f, values[f.key], app.config[f.key])));
     let errors = $derived(app.schema.map(fieldError).filter(e => e !== null));
 
     function step(field: AppField & { type: 'number' }, delta: number) {
@@ -51,24 +50,17 @@
         values[field.key] = Math.min(field.max, Math.max(field.min, Math.round(current) + delta));
     }
 
-    async function save(): Promise<boolean> {
-        error = null;
-        return busyStore.run(async () => {
-            const res = await apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id: app.id, config: values });
-            if (!res.data) {
-                error = res.error;
-                return false;
-            }
-            // Show what the board applied: it corrects out-of-range values
-            values = { ...res.data.config };
-            onSaved(res.data.config);
-            return true;
-        });
-    }
-
-    function revert() {
-        values = { ...app.config };
-        error = null;
+    function save(): Promise<boolean> {
+        // This page may be closed by the time the board answers
+        const id = app.id;
+        return busyStore.run(() => form.save(
+            config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config }),
+            async change => {
+                // What the app applied: it corrects out-of-range values
+                if (change.data) return { data: change.data.config, error: null };
+                const apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
+                return { ...apps, data: apps.data?.apps.find(a => a.id === id)?.config ?? null };
+            }));
     }
 </script>
 
@@ -77,6 +69,8 @@
 <PageHeader title={app.name} subtitle={active ? 'Showing on the panel' : undefined}/>
 
 <div class="grid gap-8">
+
+    {#if failure}<Alert {...failure} onAction={onRetry}/>{/if}
 
     <div class="grouped">
         {#if active}
@@ -144,7 +138,9 @@
                         <label class="grouped-row cursor-pointer">
                             <span>{field.label}</span>
                             <span class="ml-auto font-mono text-[0.8125rem] uppercase text-base-content/55">{values[field.key]}</span>
-                            <input type="color" bind:value={values[field.key]} class="swatch"/>
+                            <!-- The board writes "#FF8800" while the picker reports "#ff8800", which would count as an edit -->
+                            <input type="color" class="swatch"
+                                   bind:value={() => values[field.key], value => values[field.key] = String(value).toUpperCase()}/>
                         </label>
                     {:else if field.type === 'select'}
                         {#if field.options.length <= 3}
@@ -176,7 +172,7 @@
             {/each}
         </section>
 
-        <SaveBar {dirty} valid={errors.length === 0} {error} errorTitle="Settings weren't saved" onSave={save} onRevert={revert}/>
+        <SaveBar {form} valid={errors.length === 0} onSave={save}/>
     {:else}
         <p class="section-footer -mt-6">This app has no settings.</p>
     {/if}

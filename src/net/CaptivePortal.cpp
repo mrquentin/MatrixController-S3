@@ -41,6 +41,12 @@ if(!list.length){setTimeout(scan,2000);return}
 document.getElementById('nets').innerHTML=list.map(function(n){return '<button type="button" data-ssid="'+esc(n.ssid)+'"><span>'+esc(n.ssid)+'</span><span class="muted">'+(n.secure?'&#128274; ':'')+n.quality+'%</span></button>'}).join('');
 document.querySelectorAll('#nets button').forEach(function(b){b.onclick=function(){document.getElementById('ssid').value=b.dataset.ssid;document.getElementById('password').focus()}})
 }).catch(function(){setTimeout(scan,3000)})}
+// Keeps the board from leaving setup mode while someone is busy here (see lastUsedMs()). Before scan()
+// and without fetch(), so it also works in sign-in browsers too old to list the networks
+var told=false;
+function use(){if(told)return;told=true;setTimeout(function(){told=false},5000);
+var r=new XMLHttpRequest();r.open('POST','/used');r.send()}
+['touchstart','click','keydown','input'].forEach(function(e){document.addEventListener(e,use,true)});
 scan();
 </script></body></html>)HTML";
 
@@ -78,6 +84,8 @@ void CaptivePortal::begin(const std::string& ssid, const std::string& password) 
     _dns.setErrorReplyCode(DNSReplyCode::NoError);
     _dns.start(DnsPort, "*", WiFi.softAPIP());
 
+    _lastUsedMs = millis();
+
     // Results are usually ready by the time a phone opens the page
     WiFi.scanNetworks(true);
 
@@ -99,7 +107,13 @@ void CaptivePortal::addRoutes() {
 
     addWifiScanRoute(_server);
 
+    _server.on("/used", HTTP_POST, [this](AsyncWebServerRequest* request) {
+        _lastUsedMs = millis();
+        request->send(204);
+    });
+
     _server.on("/save", HTTP_POST, [this](AsyncWebServerRequest* request) {
+        _lastUsedMs = millis();
         const AsyncWebParameter* ssidParam = request->getParam("ssid", true);
         const AsyncWebParameter* passwordParam = request->getParam("password", true);
         WifiCredentials credentials;

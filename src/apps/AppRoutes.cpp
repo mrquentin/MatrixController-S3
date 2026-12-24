@@ -27,7 +27,7 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
     });
 
     // Body: {"id": "clock"}
-    server.addHandler(new AsyncCallbackJsonWebHandler("/api/apps/active", [&apps](AsyncWebServerRequest* request, JsonVariant& json) {
+    server.on("/api/apps/active", HTTP_POST, [&apps](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         const char* id = json["id"];
         if (!id) {
@@ -35,10 +35,10 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
             return;
         }
         if (!sendFailure(request, apps.activate(id))) sendOk(request);
-    }));
+    });
 
     // Body: {"id": "clock", "config": {...}}. Responds with the settings the app actually applied
-    server.addHandler(new AsyncCallbackJsonWebHandler("/api/apps/config", [&apps](AsyncWebServerRequest* request, JsonVariant& json) {
+    server.on("/api/apps/config", HTTP_POST, [&apps](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         const char* id = json["id"];
         const JsonObjectConst config = json["config"];
@@ -49,5 +49,5 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
 
         JsonDocument doc;
         if (!sendFailure(request, apps.setConfig(id, config, doc["config"].to<JsonObject>()))) sendJson(request, doc);
-    }));
+    });
 }

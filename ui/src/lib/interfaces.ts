@@ -74,7 +74,7 @@ export interface UpdateStatus {
     version: string;
     // App slot running now, "ota_0" or "ota_1"
     slot: string;
-    // Freshly updated and not accepted yet: a crash or restart now goes back to the previous version
+    // Freshly updated and not accepted yet: a crash or power loss now goes back to the previous version
     onProbation: boolean;
     // How long a fresh update stays on probation
     probationSeconds: number;

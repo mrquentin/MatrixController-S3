@@ -24,7 +24,7 @@ void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& conf
 
     // Body: the config as GET gives it, or only the settings to change. Applies without a restart,
     // except for what the panel only reads at start-up (see DisplayConfig)
-    server.addHandler(new AsyncCallbackJsonWebHandler("/api/system/config", [&config](AsyncWebServerRequest* request, JsonVariant& json) {
+    server.on("/api/system/config", HTTP_POST, [&config](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         if (!json.is<JsonObjectConst>()) {
             sendError(request, 400, "The settings must be a JSON object");
@@ -33,7 +33,7 @@ void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& conf
         } else {
             sendError(request, 500, Storage::notSavedMessage());
         }
-    }));
+    });
 
     server.on("/api/system/restart", HTTP_POST, [&system](AsyncWebServerRequest* request) {
         LOGF("Request to %s\n", request->url().c_str());

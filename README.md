@@ -21,6 +21,12 @@ http://matrixcontroller.local. Firmware updates can be installed from its Settin
 either a `firmware.bin` or the latest GitHub release; they need the update password set on that page.
 The controller looks for new releases by itself twice a day and flags them there.
 
+There is no login: anyone on your network can change the settings. Pages of other sites can't do it by
+themselves, as the controller refuses changes whose `Origin` header doesn't match `Host` (scripts and curl
+send no `Origin`). That doesn't stop DNS rebinding, or a site that shows the web UI in a frame and tricks
+you into clicking it.
+A reverse proxy in front of it must therefore pass `Host` on unchanged, including the port.
+
 The picture follows the board's accelerometer, so the panel can hang either way up (landscape only).
 Settings → Panel → Orientation can fix it upright or flipped instead; Status → Orientation shows the
 sensor's readings.

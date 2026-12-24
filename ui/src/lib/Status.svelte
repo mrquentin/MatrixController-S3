@@ -1,20 +1,34 @@
+<script module lang="ts">
+    import {inOrder} from "$lib/order";
+
+    // Shared by every time this page is opened: a late answer from an earlier one is old
+    const loads = inOrder();
+</script>
+
 <script lang="ts">
     import type { SystemStatus } from "$lib/interfaces"
-    import {apiRequest, type ApiResponse} from "$lib/api";
+    import {apiRequest} from "$lib/api";
+    import {requestFailure, type Failure} from "$lib/failures";
+    import {firmwareStore} from "$lib/services/firmware.svelte";
+    import {restartStore} from "$lib/services/restart.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS, STORAGE_PROBLEMS} from "$lib/config";
     import {formatBytes} from "$lib/format";
     import Alert from "$lib/Alert.svelte";
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import PageHeader from "$lib/PageHeader.svelte";
     import Icon from "$lib/Icon.svelte";
 
-    let status = $state<ApiResponse<SystemStatus>>({error: null, data: null});
+    // Keeps the last data that loaded when a refresh fails
+    let status = $state<{ data: SystemStatus | null, failure: Failure | null }>({data: null, failure: null});
+    // When the data came in, and the time until which the uptime is counted on from there
+    let loadedAt = $state(0);
+    let countedTo = $state(0);
     let refreshing = $state(false);
 
     let uptime = $derived.by(() => {
         if (!status.data) return '';
-        const total = status.data.uptimeSeconds;
+        const total = status.data.uptimeSeconds + Math.floor((countedTo - loadedAt) / 1000);
         const d = Math.floor(total / 86400);
         const h = Math.floor((total % 86400) / 3600).toString().padStart(2, '0');
         const m = Math.floor((total % 3600) / 60).toString().padStart(2, '0');
@@ -37,17 +51,26 @@
 
     async function load() {
         refreshing = true;
-        await busyStore.run(async () => {
-            status = await apiRequest<SystemStatus>(ENDPOINTS.SYSTEM_STATUS);
-        });
+        const response = await busyStore.run(() => loads(apiRequest<SystemStatus>(ENDPOINTS.SYSTEM_STATUS)));
         refreshing = false;
+        if (!response) return;
+        status.failure = requestFailure(response, "Couldn't load the status");
+        if (!response.data) return;
+        status.data = response.data;
+        loadedAt = countedTo = Date.now();
+        firmwareStore.seen(response.data.firmwareVersion, response.data.uptimeSeconds);
     }
 
-    onMount(() => {
-        load();
+    // At first, and again after every restart
+    $effect(() => {
+        restartStore.returns;
+        untrack(load);
+    });
 
+    onMount(() => {
+        // Not while the board may have restarted since
         const interval = setInterval(() => {
-            if (status.data) status.data.uptimeSeconds++;
+            if (!status.failure && !restartStore.away) countedTo = Date.now();
         }, 1000);
 
         return () => clearInterval(interval);
@@ -63,8 +86,8 @@
     {/snippet}
 </PageHeader>
 
-{#if status.error}
-    <div class="mb-6"><Alert title="Couldn't reach the controller" message={status.error}/></div>
+{#if status.failure && !restartStore.away}
+    <div class="mb-6"><Alert {...status.failure} onAction={load}/></div>
 {/if}
 
 {#if status.data}

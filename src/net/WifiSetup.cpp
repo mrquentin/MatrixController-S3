@@ -2,11 +2,15 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include "Log.h"
+#include "RestartPolicy.h"
 #include "display/Text.h"
+#include "ota/FirmwareUpdate.h"
 
 namespace {
-    constexpr uint32_t ConnectTimeoutMs = 15000;
+    // Time between attempts of our own, when the core has given up on its own
+    constexpr uint32_t RetryIntervalMs = 5000;
     // Phone cameras read the image line by line and see stripes instead of the QR code unless the
     // panel refreshes fast and bright enough (see DisplayConfig::fastRefresh)
     constexpr uint8_t SetupMinBrightness = 96;
@@ -19,7 +23,7 @@ namespace {
     RTC_NOINIT_ATTR uint32_t setupRequest;
 }
 
-WifiSetup::WifiSetup(AsyncWebServer& server, SystemManager& system) : _portal(server, system) {}
+WifiSetup::WifiSetup(AsyncWebServer& server, SystemManager& system) : _system(system), _portal(server, system) {}
 
 bool WifiSetup::setupModeDue(const WifiCredentials& saved) {
     const bool due = saved.ssid.empty() || setupRequest == SetupRequestMagic;
@@ -38,15 +42,23 @@ bool WifiSetup::join(IDisplay& display, const WifiCredentials& credentials) {
     WiFi.begin(credentials.ssid.c_str(), credentials.password.c_str());
 
     const uint32_t start = millis();
-    while (millis() - start < ConnectTimeoutMs) {
+    uint32_t lastAttempt = start;
+    bool rejected = false;
+    while (RestartPolicy::keepJoining(start, millis(), rejected, FirmwareUpdate::onProbation())) {
         const wl_status_t status = WiFi.status();
         if (status == WL_CONNECTED) {
             LOGF("Connected, IP address %s\n", WiFi.localIP().toString().c_str());
             return true;
         }
-        if (status == WL_CONNECT_FAILED) {
-            LOGF("Connection rejected, wrong password?\n");
-            break;
+        rejected = status == WL_CONNECT_FAILED;
+        // The core tries again by itself after most failures, but not after a rejection or the few
+        // reasons it doesn't know as passing, which leave it disconnected. Normally the board soon
+        // gives up as well, but on probation there's time left to use. An attempt that is still under
+        // way also counts as disconnected; the driver then refuses this one and carries on
+        const bool idle = rejected || status == WL_DISCONNECTED;
+        if (idle && FirmwareUpdate::onProbation() && millis() - lastAttempt >= RetryIntervalMs) {
+            esp_wifi_connect();
+            lastAttempt = millis();
         }
 
         static constexpr const char* Dots[] = {".", "..", "..."};
@@ -54,8 +66,10 @@ bool WifiSetup::join(IDisplay& display, const WifiCredentials& credentials) {
         delay(50);
     }
 
-    LOGF("Could not join \"%s\"\n", credentials.ssid.c_str());
+    LOGF("Could not join \"%s\"%s\n", credentials.ssid.c_str(), rejected ? ", wrong password?" : "");
     WiFi.disconnect(true);
+    // On probation, the time spent trying is what the firmware gets accepted for
+    FirmwareUpdate::confirmWhenHealthy(millis() - start);
     return false;
 }
 
@@ -66,7 +80,8 @@ void WifiSetup::restartIntoSetupMode(IDisplay& display, const std::string& ssid)
     ESP.restart();
 }
 
-void WifiSetup::beginSetupMode(IDisplay& display) {
+void WifiSetup::beginSetupMode(IDisplay& display, const std::string& savedSsid) {
+    _savedSsid = savedSsid;
     _ssid = WifiStore::setupSsid();
     _password = WifiStore::setupPassword();
 
@@ -76,15 +91,31 @@ void WifiSetup::beginSetupMode(IDisplay& display) {
     if (!_qr.generate(qrText.c_str(), 3)) LOGF("Setup QR code too large, showing text only\n");
 
     _portal.begin(_ssid, _password);
+    _lastJoinedMs = millis();
     drawSetupScreen(display);
 }
 
 void WifiSetup::loopSetupMode(IDisplay& display, const uint32_t now) {
     _portal.loop();
-    if (now - _lastDrawMs > SetupRedrawMs) {
-        _lastDrawMs = now;
-        drawSetupScreen(display);
-    }
+    if (now - _lastDrawMs <= SetupRedrawMs) return;
+    _lastDrawMs = now;
+
+    drawSetupScreen(display);
+    retryWhenUnused();
+}
+
+void WifiSetup::retryWhenUnused() {
+    // Read before the time: the page may report its use right now, on the web server's task
+    const uint32_t lastUsedMs = _portal.lastUsedMs();
+    const bool phoneJoined = _portal.connectedDevices() > 0;
+    const uint32_t now = millis();
+    if (phoneJoined) _lastJoinedMs = now;
+    if (!RestartPolicy::leaveSetupMode(!_savedSsid.empty(), phoneJoined, _lastJoinedMs, lastUsedMs, now)) return;
+
+    LOGF("Setup network unused, trying \"%s\" again\n", _savedSsid.c_str());
+    // A normal restart: the request for setup mode was cleared when this boot read it. Without a
+    // delay, as no request waits for an answer and a phone could join meanwhile
+    _system.scheduleRestart(_savedSsid, 0);
 }
 
 void WifiSetup::drawSetupScreen(IDisplay& display) {
