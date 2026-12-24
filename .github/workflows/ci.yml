@@ -114,8 +114,7 @@ jobs:
       # simulator/build.py gets ArduinoJson from PlatformIO
       - run: pip install platformio -r simulator/requirements.txt
       - run: python -m playwright install --with-deps --only-shell chromium
-      - name: Type check
-        run: npm run check --prefix ui
+      # Its types are checked with the web UI's, above
       - name: Build
         run: npm run simulator:build
       - name: Test

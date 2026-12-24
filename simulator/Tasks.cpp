@@ -7,6 +7,7 @@
 
 // Implements the board's own PeriodicTask.h for a browser, which has no thread to block: runTasks()
 // calls the jobs between frames, at the times the FreeRTOS loop in src/apps/PeriodicTask.cpp would.
+// The compiler only checks the declarations: a change to that loop has to be made here as well.
 
 struct SimulatedTask {
     std::string_view name;
@@ -51,7 +52,9 @@ void PeriodicTask::entry(void* self) {
 }
 
 void runTasks(const uint32_t now) {
-    for (const auto& task : tasks) {
+    // Not a range-based loop: a job may start another task, which moves the vector
+    for (size_t i = 0; i < tasks.size(); ++i) {
+        auto* const task = tasks[i].get();
         if (!task->notified && now - task->lastMs < task->waitMs) continue;
         task->notified = false;
         task->lastMs = now;

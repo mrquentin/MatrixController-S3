@@ -113,6 +113,13 @@ extern "C" {
         return response.c_str();
     }
 
+    /// The file with the saved settings: what the board starts with next time
+    EMSCRIPTEN_KEEPALIVE const char* savedApps() {
+        std::ifstream file(path);
+        response.assign(std::istreambuf_iterator<char>(file), {});
+        return response.c_str();
+    }
+
     EMSCRIPTEN_KEEPALIVE const Color* frame(uint32_t ms, double wallTime, int code, int status, bool pit) {
         elapsed = ms;
         epoch = static_cast<int64_t>(wallTime);

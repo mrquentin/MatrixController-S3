@@ -25,7 +25,7 @@ if found != wanted:
     raise SystemExit(f"The simulator needs Emscripten {wanted}, but {compiler} is {found} (see README.md).")
 
 # The simulator has to use the board's ArduinoJson, so platformio.ini must pin a single version
-pins = set(re.findall(r"^\s*bblanchon/ArduinoJson@(\S+)", Path("platformio.ini").read_text(encoding="utf-8"), re.M))
+pins = set(re.findall(r"^\s*bblanchon/ArduinoJson\s*@\s*(\S+)", Path("platformio.ini").read_text(encoding="utf-8"), re.M))
 if len(pins) != 1:
     raise SystemExit(f"platformio.ini must pin one ArduinoJson version, found: {sorted(pins) or 'none'}")
 pin = pins.pop()
@@ -58,7 +58,7 @@ sources = [
 
 
 def compile_source(source):
-    target = Path(objects) / f"{Path(source).stem}.o"
+    target = Path(objects) / (source.replace("/", "_") + ".o")
     subprocess.run([
         compiler, "-std=c++17", "-O2", "-Isimulator/include", "-Iinclude", f"-I{library / 'src'}",
         "-c", source, "-o", str(target)

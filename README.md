@@ -35,8 +35,8 @@ Choose weather conditions, switch race flags, cycle through a sample sequence or
 WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board.
 
 `simulator/build.py` refuses another Emscripten version and fetches the ArduinoJson version pinned in
-`platformio.ini`. The apps are compiled against the real headers in `include/`, so a change there
-that the simulator doesn't follow fails to build.
+`platformio.ini`. The apps are compiled against the real headers in `include/`, so a changed
+declaration that the simulator doesn't follow fails to build.
 
 ### Simulator tests
 
@@ -50,7 +50,7 @@ frames are compared with the pictures in `ui/simulator/frames/`, text files with
 LED. When a change to the drawing is intended, redraw them and review their diff:
 
 ```sh
-npm run simulator:test -- -u
+npm run simulator:update
 ```
 
 To check the page itself in Chromium after `npm run simulator:build`:
@@ -107,7 +107,8 @@ npm run check --prefix ui     # UI type checks
 
 ## Releases
 
-Every pull request runs the UI checks, the firmware tests and the firmware build
+Every pull request runs the UI checks, the firmware tests and build, the simulator's tests and the
+Android build
 (`.github/workflows/ci.yml`). Merging to `main` releases automatically
 (`.github/workflows/release.yml`): [semantic-release](https://semantic-release.gitbook.io/) picks the
 next version from the commits since the last release, builds the firmware with it and publishes a

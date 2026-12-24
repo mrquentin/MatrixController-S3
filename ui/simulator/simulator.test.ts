@@ -171,9 +171,16 @@ describe('F1', () => {
         expect(picture(flagTurn)).not.toBe(picture(closed))
     })
 
+    it('polls every second', async () => {
+        const panel = await start('f1')
+        // The sample race starts lap 2 at 15 seconds
+        const lap1 = panel.frame({ms: 14_500})
+        expect(picture(panel.frame({ms: 15_499}))).toBe(picture(lap1))
+        expect(picture(panel.frame({ms: 15_500}))).not.toBe(picture(lap1))
+    })
+
     it('only refreshes early for its own sample data', async () => {
         const panel = await start('f1')
-        // The sample race starts lap 2 at 15 seconds, and the app polls every second
         const lap1 = panel.frame({ms: 14_500})
         const weather = WEATHER.snow
         expect(picture(panel.frame({ms: 15_000, weather}))).toBe(picture(lap1))
