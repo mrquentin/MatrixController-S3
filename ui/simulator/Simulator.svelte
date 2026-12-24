@@ -1,11 +1,13 @@
 <script lang="ts">
     import {onMount} from 'svelte'
     import Apps from '$lib/Apps.svelte'
+    import Alert from '$lib/Alert.svelte'
     import {active, screen} from './bridge'
     import Faults from './Faults.svelte'
     import BrowserStats from './BrowserStats.svelte'
     import {measured} from './stats.svelte'
     import PanelMirror from '$lib/PanelMirror.svelte'
+    import {ClipRecorder} from './recorder.svelte'
 
     let canvas: HTMLCanvasElement
     let paused = $state(false)
@@ -16,7 +18,6 @@
     let flag = $state(1)
     let closed = $state(false)
     let replay = $state(false)
-    let recorder = $state<MediaRecorder | null>(null)
     const flags = [[1, 'Green'], [2, 'Yellow'], [4, 'Safety car'], [5, 'Red'], [6, 'Virtual safety car'], [7, 'VSC ending']] as const
     const sequence = [1, 2, 4, 1, 6, 7, 1, 5]
     let replayStart = 0
@@ -35,7 +36,10 @@
             id = requestAnimationFrame(tick)
         }
         tick(last)
-        return () => cancelAnimationFrame(id)
+        return () => {
+            cancelAnimationFrame(id)
+            recorder.cancel()
+        }
     })
 
     function download(url: string, name: string) {
@@ -45,25 +49,7 @@
         a.click()
     }
 
-    function record() {
-        if (recorder) {
-            recorder.stop()
-            recorder = null
-            return
-        }
-        const stream = canvas.captureStream(30)
-        const video = new MediaRecorder(stream)
-        const chunks: Blob[] = []
-        video.ondataavailable = event => chunks.push(event.data)
-        video.onstop = () => {
-            stream.getTracks().forEach(track => track.stop())
-            const url = URL.createObjectURL(new Blob(chunks, {type: video.mimeType}))
-            download(url, video.mimeType.includes('mp4') ? 'clip.mp4' : 'clip.webm')
-            setTimeout(() => URL.revokeObjectURL(url), 10000)
-        }
-        video.start()
-        recorder = video
-    }
+    const recorder = new ClipRecorder(download)
 </script>
 
 <main>
@@ -86,10 +72,11 @@
         <div class="controls">
             <button onclick={() => canvas.requestFullscreen()}>Fullscreen</button>
             <button onclick={() => download(canvas.toDataURL(), 'frame.png')}>Save PNG</button>
-            {#if typeof MediaRecorder !== 'undefined'}
-                <button aria-pressed={!!recorder} onclick={record}>{recorder ? 'Stop & save' : 'Record'}</button>
-            {/if}
+            <button aria-pressed={recorder.recording} onclick={() => recorder.toggle(canvas)}>{recorder.recording ? 'Stop & save' : 'Record'}</button>
         </div>
+        {#if recorder.error}
+            <div class="controls"><Alert title="Couldn't record the panel" message={recorder.error}/></div>
+        {/if}
         {#if $active === 'weather'}
             <div class="controls">
                 <label>Sample weather

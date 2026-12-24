@@ -1,6 +1,8 @@
 """Exercise the built simulator in headless Chromium without a server or board."""
+from base64 import b64encode
 from importlib.metadata import version
 from pathlib import Path
+import time
 from playwright.sync_api import sync_playwright
 
 # Each Playwright version drives its own Chromium, so use the one CI installs
@@ -9,6 +11,33 @@ if (found := f"playwright=={version('playwright')}") != wanted:
     raise SystemExit(f"The smoke test needs {wanted}, but {found} is installed (see README.md).")
 
 dist = Path(__file__).resolve().parents[1] / "ui/simulator/dist"
+
+# Returns a clip's length and how much its last frame looks like the panel now: the share of lit pixels
+# they have in common, as compression shifts the colors. A recorded WebM file only knows its length after
+# seeking to the end.
+PLAY = """async clip => {
+    const video = document.createElement('video')
+    const event = name => new Promise((resolve, reject) => {
+        video['on' + name] = resolve
+        video.onerror = () => reject(new Error('Unplayable clip: ' + video.error.message))
+    })
+    video.muted = true
+    video.src = 'data:video/webm;base64,' + clip
+    await event('loadeddata')
+    video.currentTime = 1e6
+    await event('seeked')
+    const panel = document.querySelector('canvas')
+    const lit = source => {
+        const canvas = new OffscreenCanvas(panel.width, panel.height)
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(source, 0, 0)
+        const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        return Array.from({length: data.length / 4}, (_, i) => Math.max(...data.subarray(i * 4, i * 4 + 3)) > 80)
+    }
+    const [last, now] = [lit(video), lit(panel)]
+    const count = match => last.filter((on, i) => match(on, now[i])).length
+    return [video.duration, count((a, b) => a && b) / count((a, b) => a || b)]
+}"""
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
@@ -31,9 +60,23 @@ with sync_playwright() as playwright:
 
     page.get_by_text("This browser, not a board").wait_for()
     assert not page.get_by_text("Live view").count()
+    def record(name, during=lambda: page.wait_for_timeout(1200), still=True):
+        button("Record").click()
+        start = time.monotonic()
+        during()
+        with page.expect_download() as clip:
+            button("Stop & save").click()
+            expected = time.monotonic() - start
+        assert clip.value.suggested_filename == "matrix-clip.webm"
+        length, likeness = page.evaluate(PLAY, b64encode(clip.value.path().read_bytes()).decode())
+        print(f"{name}: {length:.2f}s clip of {expected:.2f}s, last frame {likeness:.0%} like the panel")
+        assert abs(length - expected) < 0.5, name
+        assert not still or likeness > 0.6, name
+
     button("Pause").click()
     assert page.locator("aside svg").first.bounding_box()["width"] < 40
     clock = frame()
+    record("paused")
     button("Flip").click()
     changed(clock)
     button("Flip").click()
@@ -50,13 +93,26 @@ with sync_playwright() as playwright:
     race = frame()
     page.get_by_label("Sample race").select_option(label="Red")
     changed(race)
-    button("Show Text on the panel").click()
     button("Resume").click()
+    still = frame()
+    record("still picture")
+    assert frame() == still
+
+    def pressed_halfway(label):
+        page.wait_for_timeout(800)
+        button(label).click()
+        page.wait_for_timeout(800)
+
+    button("Show Text on the panel").click()
+    changed(still)
+    record("running", still=False)
+    record("paused halfway", lambda: pressed_halfway("Pause"))
+    record("resumed halfway", lambda: pressed_halfway("Resume"), still=False)
+    record("stopped at once", lambda: None, still=False)
+    page.evaluate("MediaRecorder.isTypeSupported = () => false")
     button("Record").click()
-    changed(frame())
-    with page.expect_download() as clip:
-        button("Stop & save").click()
-    assert clip.value.path().stat().st_size > 0
+    page.get_by_role("alert").get_by_text("This browser can't record video.").wait_for()
+    button("Record").wait_for()
     page.get_by_text("Text", exact=True).click()
     page.locator("textarea").fill("Test matrix")
     button("Save changes").click()
@@ -85,4 +141,4 @@ with sync_playwright() as playwright:
     page.get_by_label("Sample race").wait_for()
     assert not errors, errors
     browser.close()
-    print("Passed clock, weather, F1, scrolling text, persistence and faults")
+    print("Passed clock, weather, F1, scrolling text, clips, persistence and faults")
