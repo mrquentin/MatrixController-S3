@@ -3,6 +3,7 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS, UPDATE_PASSWORD_HEADER} from "$lib/config";
     import {formatBytes} from "$lib/format";
+    import type {Failure} from "$lib/failures";
     import type {UpdateStatus} from "$lib/interfaces";
     import PageHeader from "$lib/PageHeader.svelte";
     import ConfirmDialog from "$lib/ConfirmDialog.svelte";
@@ -12,10 +13,10 @@
 
     // Firmware version, update password and installing updates. onInstalled runs once the board
     // has an update in and restarts into it
-    let { status, error, reload, onBack, onInstalled }: {
+    let { status, failure, reload, onBack, onInstalled }: {
         status: UpdateStatus | null,
         // Why the status couldn't be loaded
-        error: string | null,
+        failure: Failure | null,
         reload: () => Promise<void>,
         onBack: () => void,
         onInstalled: (version: string | null) => void
@@ -179,8 +180,8 @@
 
 <PageHeader title="Firmware" subtitle={status ? `Version ${status.version}` : undefined}/>
 
-{#if !status && error}
-    <Alert title="Couldn't reach the controller" message={error}/>
+{#if !status && failure}
+    <Alert {...failure}/>
 {:else if !status}
     <p class="text-base-content/55">Loading...</p>
 {:else}

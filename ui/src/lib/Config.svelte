@@ -1,5 +1,7 @@
 <script lang="ts">
-    import {apiRequest} from "$lib/api";
+    import {apiRequest, type ApiResponse} from "$lib/api";
+    import {keepEdits, requestFailure, saveFailure, settleForm, type Failure} from "$lib/failures";
+    import {checkVersion, waitForBoard} from "$lib/restart";
     import type {ConfigState, OrientationMode, SystemConfig, UpdateStatus, WifiState} from "$lib/interfaces";
     import Alert from "$lib/Alert.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
@@ -13,37 +15,53 @@
     import WifiPage from "$lib/WifiPage.svelte";
     import OptionsPage from "$lib/OptionsPage.svelte";
     import FirmwarePage from "$lib/FirmwarePage.svelte";
-    import {onMount} from "svelte";
+    import {onMount, untrack} from "svelte";
     import {push} from "$lib/motion";
     import {splitLabel} from "$lib/format";
 
-    let { config, reload }: { config: ConfigState | null, reload: () => Promise<void> } = $props();
+    let { config, failure, reload }: {
+        config: ConfigState | null,
+        // Why the settings couldn't be loaded
+        failure: Failure | null,
+        // saved: settings the board just accepted
+        reload: (saved?: SystemConfig) => Promise<ApiResponse<ConfigState>>
+    } = $props();
 
     // WiFi and restart: each change restarts the controller, so each is confirmed first
     let wifi = $state<WifiState | null>(null);
     let wifiSsid = $derived(wifi?.ssid ?? null);
     let address = $derived(wifi ? `http://${wifi.hostname}` : 'its address');
-    let loadError = $state<string | null>(null);
+    let wifiFailure = $state<Failure | null>(null);
+    let loadFailure = $derived(failure ?? wifiFailure);
     // Pushed page shown instead of the settings list
     let subpage = $state<'wifi' | 'timezone' | 'firmware' | null>(null);
     let confirmForget = $state(false);
     let confirmRestart = $state(false);
     let restarting = $state<{ title: string, message: string } | null>(null);
-    let actionError = $state<string | null>(null);
+    // The controller didn't come back from a restart in time
+    let missing = $state(false);
+    let actionFailure = $state<Failure | null>(null);
 
     async function loadWifi() {
         const response = await apiRequest<WifiState>(ENDPOINTS.WIFI);
         if (response.data) wifi = response.data;
-        loadError = response.error;
+        wifiFailure = requestFailure(response, "Couldn't load the WiFi settings");
     }
 
     let updateStatus = $state<UpdateStatus | null>(null);
-    let updateError = $state<string | null>(null);
+    let updateFailure = $state<Failure | null>(null);
 
     async function loadUpdate() {
         const response = await apiRequest<UpdateStatus>(ENDPOINTS.UPDATE);
-        if (response.data) updateStatus = response.data;
-        updateError = response.error;
+        if (response.data) {
+            updateStatus = response.data;
+            checkVersion(response.data.version);
+        }
+        updateFailure = requestFailure(response, "Couldn't load the firmware details");
+    }
+
+    async function loadAll() {
+        await busyStore.run(() => Promise.all([reload(), loadWifi(), loadUpdate()]));
     }
 
     onMount(() => {
@@ -60,10 +78,10 @@
     // address, waits for it and picks its settings up again
     async function restartWith(url: string, body: object | undefined,
                                notice: { title: string, message: string }, comesBack: boolean) {
-        actionError = null;
+        actionFailure = null;
         const response = await busyStore.run(() => apiRequest<null>(url, "POST", body));
         if (response.error) {
-            actionError = response.error;
+            actionFailure = requestFailure(response, "The controller didn't restart");
             return;
         }
         expectRestart(notice, comesBack);
@@ -71,25 +89,26 @@
 
     function expectRestart(notice: { title: string, message: string }, comesBack: boolean) {
         restarting = notice;
-        if (comesBack) waitForRestart();
+        missing = false;
+        // The notice is at the top, the buttons that restart are at the bottom
+        window.scrollTo({ top: 0 });
+        // Give it time to actually go down before asking
+        if (comesBack) setTimeout(waitForRestart, 5000);
     }
 
     async function waitForRestart() {
-        // Give it time to actually go down before asking
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        for (let attempt = 0; attempt < 30 && restarting; attempt++) {
-            try {
-                const response = await fetch(ENDPOINTS.SYSTEM_STATUS, { signal: AbortSignal.timeout(2000) });
-                if (response.ok) {
-                    restarting = null;
-                    await Promise.all([reload(), loadWifi(), loadUpdate()]);
-                    return;
-                }
-            } catch {
-                // Still restarting
-            }
-            await new Promise(resolve => setTimeout(resolve, 2000));
-        }
+        const version = await waitForBoard();
+        // Keeps the notice up while the page reloads
+        if (version !== null && checkVersion(version)) return;
+        restarting = null;
+        missing = version === null;
+        if (!missing) await loadAll();
+    }
+
+    function lookAgain() {
+        missing = false;
+        restarting = { title: 'Looking for the controller', message: 'This page picks it up again once it is back.' };
+        waitForRestart();
     }
 
     function joinWifi(ssid: string, password: string) {
@@ -124,7 +143,7 @@
         }, true);
     }
 
-    function copy(source: SystemConfig | undefined): SystemConfig | null {
+    function copy(source: SystemConfig | null | undefined): SystemConfig | null {
         return source ? JSON.parse(JSON.stringify(source)) : null;
     }
 
@@ -132,12 +151,21 @@
     // svelte-ignore state_referenced_locally
     let modifiedConfig = $state<SystemConfig | null>(copy(config?.config));
 
-    // Pick up the device's values whenever they (re)load, e.g. if this page opened before the first fetch finished
+    // The device's values the form was last brought in line with
+    // svelte-ignore state_referenced_locally
+    let baseline = copy(config?.config);
+
+    // Pick up the device's values whenever they (re)load, e.g. if this page opened before the first fetch
+    // finished, but keep what was edited here
     $effect(() => {
-        if (config) modifiedConfig = copy(config.config);
+        const board = copy(config?.config);
+        if (!board) return;
+        const typed = untrack(() => modifiedConfig);
+        modifiedConfig = typed && baseline ? keepEdits(typed, baseline, board) : board;
+        baseline = copy(board);
     });
 
-    let saveError = $state<string | null>(null);
+    let notSaved = $state<Failure | null>(null);
 
     let dirty = $derived(JSON.stringify(modifiedConfig) !== JSON.stringify(config?.config ?? null));
     let brightnessPercent = $derived(modifiedConfig && limits
@@ -162,21 +190,24 @@
     let timezoneLabel = $derived(splitLabel(timezoneOptions.find(t => t.value === timezone)?.label ?? timezone).name);
 
     async function save(): Promise<boolean> {
-        saveError = null;
+        notSaved = null;
+        const before = copy(config?.config);
+        const sent = copy(modifiedConfig);
+        if (!before || !sent) return false;
         return busyStore.run(async () => {
-            const response = await apiRequest<null>(ENDPOINTS.SYSTEM_CONFIG, "POST", modifiedConfig);
-            if (response.error) {
-                saveError = response.error;
-                return false;
+            const response = await apiRequest<null>(ENDPOINTS.SYSTEM_CONFIG, "POST", sent);
+            const current = await reload(response.error ? undefined : sent);
+            if (current.data && modifiedConfig) {
+                modifiedConfig = settleForm(response, modifiedConfig, sent, before, current.data.config);
             }
-            await reload();
-            return true;
+            if (response.error) notSaved = saveFailure(response, current);
+            return !response.error;
         });
     }
 
     function revert() {
         modifiedConfig = copy(config?.config);
-        saveError = null;
+        notSaved = null;
     }
 </script>
 
@@ -186,7 +217,7 @@
     </div>
 {:else if subpage === 'firmware'}
     <div in:push={{ direction: 1 }}>
-        <FirmwarePage status={updateStatus} error={updateError} reload={loadUpdate} onBack={() => show(null)} onInstalled={updateInstalled}/>
+        <FirmwarePage status={updateStatus} failure={updateFailure} reload={loadUpdate} onBack={() => show(null)} onInstalled={updateInstalled}/>
     </div>
 {:else if subpage === 'timezone' && modifiedConfig}
     <div in:push={{ direction: 1 }}>
@@ -198,8 +229,13 @@
     <div in:push={{ direction: -1 }}>
         <PageHeader title="Settings"/>
 
-        {#if loadError && !restarting}
-            <div class="mb-6"><Alert title="Couldn't reach the controller" message={loadError}/></div>
+        {#if missing}
+            <div class="mb-6">
+                <Alert title="The controller hasn't come back" onRetry={lookAgain}
+                       message="Check what the panel shows. If it's on another network or address now, reopen this page at {address}."/>
+            </div>
+        {:else if loadFailure && !restarting}
+            <div class="mb-6"><Alert {...loadFailure} onRetry={loadAll}/></div>
         {/if}
 
         {#if restarting}
@@ -263,7 +299,7 @@
                 </div>
             </section>
 
-            <SaveBar {dirty} error={saveError} errorTitle="Settings weren't saved" onSave={save} onRevert={revert}/>
+            <SaveBar {dirty} failure={notSaved} onSave={save} onRevert={revert}/>
             {/if}
 
             <section>
@@ -314,8 +350,8 @@
                         Restart controller
                     </button>
                 </div>
-                {#if actionError}
-                    <p class="section-footer text-error!">The controller didn't respond: {actionError}</p>
+                {#if actionFailure}
+                    <p class="section-footer text-error!">{actionFailure.title}: {actionFailure.message}</p>
                 {/if}
             </section>
 

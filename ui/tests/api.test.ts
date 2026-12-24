@@ -7,6 +7,7 @@ function respond(status: number, body: unknown) {
 }
 
 afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
 });
 
@@ -45,12 +46,26 @@ describe('apiRequest', () => {
     it('reports the board\'s error details', async () => {
         vi.stubGlobal('fetch', respond(429, { result: 'error', details: 'Too many wrong passwords' }));
         expect(await apiRequest('/api/system/update/verify', 'POST')).toEqual({
-            data: null, error: 'Too many wrong passwords'
+            data: null, error: 'Too many wrong passwords', status: 429
         });
     });
 
     it('reports network failures', async () => {
         vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-        expect((await apiRequest('/api/system/status')).error).toBe('Failed to fetch');
+        const response = await apiRequest('/api/system/status');
+        expect(response.error).toBe('Failed to fetch');
+        expect(response.status).toBeUndefined();
+    });
+
+    it('gives up on a board that never answers', async () => {
+        const timeout = AbortSignal.timeout.bind(AbortSignal);
+        const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(5));
+        vi.stubGlobal('fetch', vi.fn((_url: string, options: RequestInit) => new Promise((_resolve, reject) => {
+            options.signal!.addEventListener('abort', () => reject(options.signal!.reason));
+        })));
+        expect(await apiRequest('/api/system/status')).toEqual({
+            data: null, error: "The controller didn't answer within 10 seconds"
+        });
+        expect(spy).toHaveBeenCalledWith(10000);
     });
 });

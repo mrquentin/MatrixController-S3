@@ -6,7 +6,9 @@
     import {ENDPOINTS} from "$lib/config";
     import {busyStore} from "$lib/services/busy.svelte";
     import {apiRequest, type ApiResponse} from "$lib/api";
-    import type {ConfigState} from "$lib/interfaces";
+    import {requestFailure, type Failure} from "$lib/failures";
+    import {checkVersion} from "$lib/restart";
+    import type {ConfigState, SystemConfig, SystemStatus} from "$lib/interfaces";
     import {FADE_MS, SPRING_DEFAULT} from "$lib/motion";
     import Icon, {type IconName} from "$lib/Icon.svelte";
     import Apps from "$lib/Apps.svelte";
@@ -22,7 +24,8 @@
     // Sidebar rows are h-9 with a 2px gap; the selection pill springs between them
     const ROW_PITCH = 38;
 
-    let config = $state<ApiResponse<ConfigState>>({ data: null, error: null });
+    let config = $state<ConfigState | null>(null);
+    let configFailure = $state<Failure | null>(null);
     let activeTab = $state('apps');
     let scrolled = $state(false);
 
@@ -45,10 +48,24 @@
         window.scrollTo({ top: 0 });
     }
 
-    async function loadConfig() {
-        await busyStore.run(async () => {
-           config = await apiRequest<ConfigState>(ENDPOINTS.SYSTEM_CONFIG);
-        });
+    // Keeps the last settings that loaded if this fails. saved: what the board just accepted, which
+    // then stands in for what it would have answered
+    async function loadConfig(saved?: SystemConfig): Promise<ApiResponse<ConfigState>> {
+        const response = await busyStore.run(() => apiRequest<ConfigState>(ENDPOINTS.SYSTEM_CONFIG));
+        if (response.data) config = response.data;
+        else if (config && saved) config.config = saved;
+        configFailure = requestFailure(response, "Couldn't load the settings");
+        return response;
+    }
+
+    // The connection also comes back after a restart this page didn't ask for, maybe into other firmware
+    $effect(() => {
+        if (socketService.isConnected) checkFirmware();
+    });
+
+    async function checkFirmware() {
+        const response = await apiRequest<SystemStatus>(ENDPOINTS.SYSTEM_STATUS);
+        if (response.data) checkVersion(response.data.firmwareVersion);
     }
 </script>
 
@@ -98,11 +115,11 @@
         {#key activeTab}
             <div in:fade={{ duration: prefersReducedMotion.current ? 0 : FADE_MS }}>
                 {#if activeTab === 'apps'}
-                    <Apps config={config.data}/>
+                    <Apps {config}/>
                 {:else if activeTab === 'status'}
                     <Status/>
                 {:else if activeTab === 'config'}
-                    <Config config={config.data} reload={loadConfig}/>
+                    <Config {config} failure={configFailure} reload={loadConfig}/>
                 {/if}
             </div>
         {/key}

@@ -1,6 +1,7 @@
 <script lang="ts">
     import type { SystemStatus } from "$lib/interfaces"
     import {apiRequest, type ApiResponse} from "$lib/api";
+    import {checkVersion} from "$lib/restart";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS} from "$lib/config";
     import {formatBytes} from "$lib/format";
@@ -40,6 +41,7 @@
         await busyStore.run(async () => {
             status = await apiRequest<SystemStatus>(ENDPOINTS.SYSTEM_STATUS);
         });
+        if (status.data) checkVersion(status.data.firmwareVersion);
         refreshing = false;
     }
 

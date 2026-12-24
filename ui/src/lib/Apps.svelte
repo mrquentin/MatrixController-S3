@@ -1,6 +1,7 @@
 <script lang="ts">
-    import type {AppConfig, AppsState, ConfigState} from "$lib/interfaces";
-    import {apiRequest, type ApiResponse} from "$lib/api";
+    import type {AppConfig, AppInfo, AppsState, ConfigState} from "$lib/interfaces";
+    import {apiRequest} from "$lib/api";
+    import {requestFailure, settleSwitch, type Failure} from "$lib/failures";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
     import {onMount} from "svelte";
@@ -22,38 +23,60 @@
     };
     const FALLBACK_STYLE = { icon: 'overview' as IconName, tint: 'bg-[#8e8e93]' };
 
-    let apps = $state<ApiResponse<AppsState>>({data: null, error: null});
+    let apps = $state<AppsState | null>(null);
+    let failure = $state<Failure | null>(null);
+    // The board's state couldn't be read, so what's shown may be out of date
+    let stale = $state(false);
     let openId = $state<string | null>(null);
 
-    let activeApp = $derived(apps.data?.apps.find(a => a.id === apps.data?.active));
-    let openApp = $derived(apps.data?.apps.find(a => a.id === openId));
+    let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
+    let openApp = $derived(apps?.apps.find(a => a.id === openId));
+
+    // Only the latest request decides what's shown
+    let latest = 0;
+    // The last app known to be on the panel
+    let shown: string | null = null;
 
     async function load() {
-        await busyStore.run(async () => {
-            apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
-        });
+        const request = ++latest;
+        const response = await busyStore.run(() => apiRequest<AppsState>(ENDPOINTS.APPS));
+        if (request !== latest) return;
+        if (response.data) {
+            apps = response.data;
+            shown = apps.active;
+        }
+        failure = requestFailure(response, "Couldn't load the apps");
+        stale = !response.data;
     }
 
-    // Optimistic: the UI switches at once and rolls back if the board refuses
-    async function activate(id: string) {
-        if (!apps.data) return;
-        const previous = apps.data.active;
-        apps.data.active = id;
-        apps.error = null;
-        const res = await busyStore.run(() => apiRequest<null>(ENDPOINTS.APP_ACTIVE, "POST", {id}));
-        if (res.error && apps.data) {
-            apps.data.active = previous;
-            apps.error = res.error;
-        }
+    // Optimistic: the UI switches at once, then follows the board if that fails
+    async function activate(app: AppInfo) {
+        if (!apps) return;
+        const request = ++latest;
+        apps.active = app.id;
+        failure = null;
+        await busyStore.run(async () => {
+            const change = await apiRequest<null>(ENDPOINTS.APP_ACTIVE, "POST", {id: app.id});
+            if (!change.error) shown = app.id;
+            if (!change.error || request !== latest) return;
+
+            const current = await apiRequest<AppsState>(ENDPOINTS.APPS);
+            if (!apps || request !== latest) return;
+            const settled = settleSwitch(change, app, shown, current);
+            apps.active = shown = settled.active;
+            failure = settled.failure;
+            stale = !current.data;
+        });
     }
 
     function open(id: string | null) {
         openId = id;
+        if (!stale) failure = null;
         window.scrollTo({ top: 0 });
     }
 
     function saved(id: string, appConfig: AppConfig) {
-        const app = apps.data?.apps.find(a => a.id === id);
+        const app = apps?.apps.find(a => a.id === id);
         if (app) app.config = appConfig;
     }
 
@@ -63,17 +86,16 @@
 {#if openApp}
     <div in:push={{ direction: 1 }}>
         {#key openApp.id}
-            <AppDetail app={openApp} active={apps.data?.active === openApp.id}
-                       onActivate={() => activate(openApp.id)} onBack={() => open(null)}
-                       onSaved={c => saved(openApp.id, c)}/>
+            <AppDetail app={openApp} active={apps?.active === openApp.id} {failure}
+                       onActivate={() => activate(openApp)} onBack={() => open(null)} onSaved={saved}/>
         {/key}
     </div>
 {:else}
     <div in:push={{ direction: -1 }}>
         <PageHeader title="Apps"/>
 
-        {#if apps.error}
-            <div class="mb-6"><Alert title="Couldn't reach the controller" message={apps.error}/></div>
+        {#if failure}
+            <div class="mb-6"><Alert {...failure} onRetry={stale ? load : undefined}/></div>
         {/if}
 
         {#if config}
@@ -82,13 +104,13 @@
             </div>
         {/if}
 
-        {#if apps.data}
+        {#if apps}
             <section>
                 <h2 class="section-header">Library</h2>
                 <ul class="grouped">
-                    {#each apps.data.apps as app (app.id)}
+                    {#each apps.apps as app (app.id)}
                         {@const style = APP_STYLE[app.id] ?? FALLBACK_STYLE}
-                        {@const isActive = apps.data.active === app.id}
+                        {@const isActive = apps.active === app.id}
                         <li class="grouped-row gap-0 p-0">
                             <button type="button" class="pressable-row flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left transition-colors"
                                     onclick={() => open(app.id)}>
@@ -110,7 +132,7 @@
                                     </span>
                                 {:else}
                                     <button type="button" class="pressable h-7 rounded-full bg-primary/12 px-3.5 text-[0.8125rem] font-semibold text-primary"
-                                            onclick={() => activate(app.id)} aria-label="Show {app.name} on the panel">
+                                            onclick={() => activate(app)} aria-label="Show {app.name} on the panel">
                                         Show
                                     </button>
                                 {/if}
