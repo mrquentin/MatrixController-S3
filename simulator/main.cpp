@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <ctime>
 #include <fstream>
+#include <optional>
 #include "apps/AppManager.h"
 #include "apps/ClockApp.h"
 #include "apps/TextApp.h"
@@ -38,6 +39,7 @@ namespace {
     TextApp message;
     int64_t epoch;
     int condition, flag;
+    std::optional<int> temperature;  // in °C, instead of the one that goes with the weather
     bool closed;
     std::string response;
     const char* error;
@@ -74,7 +76,7 @@ int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const H
         return HTTP_CODE_OK;
     }
     const bool imperial = url.find("fahrenheit") != String::npos;
-    const int temp = condition == 71 ? -5 : condition == 0 ? 24 : 14;
+    const int temp = temperature.value_or(condition == 71 ? -5 : condition == 0 ? 24 : 14);
     const auto degrees = [imperial](int c) { return imperial ? c * 1.8 + 32 : c; };
     auto current = doc["current"].to<JsonObject>();
     current["temperature_2m"] = degrees(temp);
@@ -122,6 +124,12 @@ extern "C" {
         response.clear();
         serializeJson(output, response);
         return response.c_str();
+    }
+
+    /// For shot.mjs: extreme temperatures take more room on the panel than the usual ones
+    EMSCRIPTEN_KEEPALIVE void setTemperature(int celsius) {
+        temperature = celsius;
+        refreshTask("weather");
     }
 
     /// Why requestApps last returned nullptr

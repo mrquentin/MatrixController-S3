@@ -15,52 +15,69 @@ All commands run from the repository root.
 
 ```sh
 python simulator/build.py
-node simulator/shot.mjs --app f1 --session q2 --at 5000,65000 --out simulator/shots/before
+node simulator/shot.mjs --app f1 --session q2 --at 5000,65000 --name q2 --out simulator/shots/before
 ```
 
 This needs no npm packages. `shot.mjs` writes PNG files and prints their paths. **Open them and look**: the
 count of lit LEDs says nothing about whether the picture is right. The same command always gives the same
-files, so any difference later comes from the change.
+files, so any difference later comes from the change. Start with empty folders, and give every command its own
+`--name`: files with the same name and time are overwritten.
 
-If the code has changed already, take the "before" pictures in a temporary `git worktree` of the base commit.
-Don't stash or reset work that isn't committed.
-
-Pick the pictures from what the change can affect:
+Pick the pictures from what the change can affect, and take more than the obvious one:
 
 | Changed | Pictures to take |
 |---|---|
-| One app | `--app NAME`, with each setting involved in `--config` |
-| F1 | `--session`, `--state`, `--flag`, `--pit-closed`; a race and a session with a clock |
+| One app | `--app NAME`, with each setting involved in `--set` |
+| Weather | each `--weather`, both units, and `--temperature=-25` and `=41`: long numbers break the layout first |
+| F1 | a race and a session with a clock, both with `--state running`, `suspended` and `before-start`; `--flag`, `--pit-closed` |
 | Fetching, errors, retries | `--reply`, `--latency`, and `--change` to fail and recover partway |
 | Text, fonts, shapes, colours (`src/display/`) | every app, with long and short text |
-| Startup, WiFi setup | `--boot`, with `--network wrong-password` and `not-found`, and `--phone` |
+| Startup, WiFi setup | `--boot --at 1000,3000,5500,9499,9500`; again with `--network wrong-password` and `not-found`, and there with `--phone` |
 | Anything on a timer | several `--at` times, just before and after the moment it should change |
 
-`node simulator/shot.mjs --help` lists every option, `--describe` every app's settings. Useful ones:
+`node simulator/shot.mjs --help` lists every option, `--describe` every app's settings. Some examples:
 
 ```sh
 # A flag that comes out is full screen for 5 seconds, then a band. One that is there from the start is a band
-node simulator/shot.mjs --app f1 --change 1000:flag=yellow --at 500,2000,7000
-# The server goes down after the first answer and comes back
-node simulator/shot.mjs --app f1 --change 5000:reply=timeout --change 40000:reply=ok --at 4000,30000,60000
+node simulator/shot.mjs --app f1 --change 1000:flag=yellow --at 500,2000,7000 --name yellow
+# The server goes down after the first answers and comes back
+node simulator/shot.mjs --app f1 --change 5000:reply=timeout --change 40000:reply=ok --at 4000,30000,60000 --name down
 # Wrong WiFi password: the board restarts into WiFi setup
-node simulator/shot.mjs --boot --network wrong-password --at 6000,12000
-node simulator/shot.mjs --app text --config '{"message":"Hello","color":"#FF0000"}' --at 2000
+node simulator/shot.mjs --boot --network wrong-password --at 6000,12000 --name wrong
+node simulator/shot.mjs --app text --set message=Hello --set "color=#FF0000" --at 2000 --name text
+```
+
+A new setting has no "before": take the pictures without it, and compare on with off afterwards.
+
+### When the code has changed already
+
+Take the "before" pictures in a temporary worktree of the commit it started from. Never stash or reset work that
+isn't committed.
+
+```sh
+git worktree add --detach ../before-change COMMIT
+cd ../before-change
+python simulator/build.py
+node simulator/shot.mjs ... --out ABSOLUTE_PATH_OF_THE_REPO/simulator/shots/before
+cd -
+git worktree remove --force ../before-change    # only this one, once it isn't needed for step 3
 ```
 
 ## 2. Compare after the change
 
-Build again (every C++ change needs it), take the same pictures into another folder, and list what changed:
+Add new `.cpp` files to the lists in `simulator/build.py` first. Build after every C++ change. If the build
+fails, fix that before anything else. Then take the same pictures into another folder, and list what changed:
 
 ```sh
 python simulator/build.py
-node simulator/shot.mjs --app f1 --session q2 --at 5000,65000 --out simulator/shots/after
-git diff --no-index --stat simulator/shots/before simulator/shots/after
+node simulator/shot.mjs --app f1 --session q2 --at 5000,65000 --name q2 --out simulator/shots/after
+git diff --no-index --stat simulator/shots/before simulator/shots/after    # no output: all identical
 ```
 
-- A picture that should have changed but didn't: the change has no effect there, or the build failed.
+- A picture that should have changed but didn't: the pictures miss it, or the change doesn't work. Try other
+  times and states before deciding. A changed duration only shows right around the moment it ends.
 - A picture that changed but shouldn't have: a regression. Look at both files.
-- Check the edges of the panel (128 × 64): text cut off, overlapping, or off centre.
+- Check for text that is cut off at the edges (128 × 64), overlaps, or is off centre.
 
 ## 3. Run the tests
 
@@ -76,10 +93,13 @@ Some tests compare frames with `ui/simulator/frames/*.txt`, one character per LE
 3. If it is, run `npm run simulator:update`, then review `git diff ui/simulator/frames` and commit it with the
    change. Never update frames only to make the tests pass.
 
-Add a test for new behaviour or a fixed bug, and check that it fails without the change. Start from
-`ui/simulator/panel.ts` (`start()`, `frame()`, `picture()`), and follow the nearest existing test:
-`simulator.test.ts` (apps), `f1.test.ts` (sessions, recordings), `faults.test.ts` (network, storage),
-`board.test.ts` (startup, WiFi setup, orientation).
+Add a test for new behaviour or a fixed bug. Start from `ui/simulator/panel.ts` (`start()`, `frame()`,
+`picture()`), and follow the nearest existing test: `simulator.test.ts` (apps), `f1.test.ts` (sessions,
+recordings), `faults.test.ts` (network, storage), `board.test.ts` (startup, WiFi setup, orientation). `ms` alone
+doesn't move the clock's time: use `frame({ms: 1000, epoch: EPOCH + 1000})`.
+
+Check that the new test fails without the change: copy it into a worktree of the commit before the change (see
+step 1) and run it there.
 
 ## 4. Check what the simulator can't
 
@@ -100,7 +120,7 @@ sensitive to timing.
 
 - **"Activate Emscripten first" or a version mismatch:** install the version in `simulator/emscripten-version`
   (see "Running without a board" in `README.md`). On Windows, `%LOCALAPPDATA%/MatrixEmSDK` is found by itself.
-- **`undefined symbol`:** a new `.cpp` file has to be added to the lists in `simulator/build.py`.
+- **`undefined symbol`:** a new `.cpp` file is missing from the lists in `simulator/build.py`.
 - **A missing header, or a board function that doesn't exist:** add the smallest stand-in to
   `simulator/include/`, or to `simulator/boot.cpp` for what only startup uses. Don't change firmware code only
   to please the simulator, and never put simulator code in `src/`, `include/` or `ui/src`: it would take up

@@ -2,6 +2,7 @@ export default function createMatrix(): Promise<{
     HEAPU8: Uint8Array
     ccall(name: string, result: string | null, types: string[], args: string[]): string | null
     _setFaults(latency: number, weather: number, race: number, storage: number): void
+    _setTemperature(celsius: number): void
     _frame(time: number, epoch: number, weather: number, flag: number, closed: boolean): number
     _setWifi(network: number, phoneJoined: boolean): void
     _setAccelerometer(present: boolean, x: number, y: number, z: number): void
