@@ -22,7 +22,10 @@ void addWifiRoutes(AsyncWebServer& server, SystemManager& system) {
     // The board restarts into setup mode
     server.on("/api/system/wifi/forget", HTTP_POST, [&system](AsyncWebServerRequest* request) {
         LOGF("Request to %s\n", request->url().c_str());
-        WifiStore::clear();
+        if (!WifiStore::clear()) {
+            sendError(request, 500, "Couldn't forget the network, try again");
+            return;
+        }
         sendOk(request);
         system.scheduleRestart("WiFi forgotten");
     });
@@ -44,7 +47,10 @@ void addWifiRoutes(AsyncWebServer& server, SystemManager& system) {
             sendError(request, 400, WifiStore::ValidityRule);
             return;
         }
-        WifiStore::save(credentials);
+        if (!WifiStore::save(credentials)) {
+            sendError(request, 500, "Couldn't save the network, try again");
+            return;
+        }
         LOGF("WiFi credentials saved for \"%s\"\n", credentials.ssid.c_str());
         sendOk(request);
         system.scheduleRestart(credentials.ssid);

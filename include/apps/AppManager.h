@@ -42,11 +42,15 @@ public:
 private:
     [[nodiscard]] App* find(std::string_view id) const;
     void switchTo(App* app);
-    [[nodiscard]] bool save();
+    /// Everything that's saved, as it is now. Call with _mutex held.
+    void snapshot(JsonDocument& doc) const;
 
     const char* _filePath;
     std::vector<App*> _apps;
     App* _active = nullptr;
+    // Held by a change until it's saved, so that changes are saved in order. Always taken before _mutex,
+    // which isn't held while the flash is written: render() needs it for every frame
+    std::mutex _changing;
     std::mutex _mutex;
 };
 

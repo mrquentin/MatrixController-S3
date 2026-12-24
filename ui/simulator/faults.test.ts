@@ -6,7 +6,7 @@ import createMatrix from './generated/matrix.mjs'
 // Slow and failing networks and storage. All delays are in simulated time, so nothing here waits.
 
 const REPLY = {ok: 0, httpError: 1, timeout: 2, unreachable: 3, cityNotFound: 4, forecastUnavailable: 5, noSession: 6}
-const STORAGE = {ok: 0, openFails: 1, shortWrite: 2}
+const STORAGE = {ok: 0, openFails: 1, full: 2}
 const FAULTS = {latency: 0, weather: REPLY.ok, race: REPLY.ok, storage: STORAGE.ok}
 const NOT_SAVED = "Applied, but couldn't be saved: it's lost when this page is reloaded"
 const WIDTH = 128
@@ -213,11 +213,11 @@ describe('MultiViewer answers', () => {
 })
 
 describe('failing storage', () => {
-    it("applies a change it can't save, with the board's error, and saves it once storage recovers", async () => {
+    it.each(['openFails', 'full'] as const)("applies a change it can't save, and saves it once storage recovers (%s)", async fault => {
         const panel = await start('clock')
         panel.configure('weather', {city: 'Paris'})
         const saved = panel.saved()
-        panel.faults({storage: STORAGE.openFails})
+        panel.faults({storage: STORAGE[fault]})
         expect(panel.configure('weather', {city: 'Oslo'})).toBe(NOT_SAVED)
         expect(panel.show('weather')).toBe(NOT_SAVED)
         expect(panel.text(10)).toContain('Oslo')
@@ -226,17 +226,6 @@ describe('failing storage', () => {
         panel.faults()
         panel.configure('weather', {units: 'fahrenheit'})
         expect(JSON.parse(panel.saved())).toMatchObject({active: 'weather', apps: {weather: {city: 'Oslo', units: 'fahrenheit'}}})
-    })
-
-    it('loses the saved settings when the storage is full, until they are saved again', async () => {
-        const panel = await start('clock', {storage: STORAGE.shortWrite})
-        // The firmware doesn't notice that the write failed and answers with the new settings. That's
-        // a bug in AppManager::save(), so the answer isn't checked here.
-        panel.configure('weather', {city: 'Oslo'})
-        expect(panel.saved()).toBe('')
-        panel.faults()
-        panel.configure('weather', {units: 'fahrenheit'})
-        expect(JSON.parse(panel.saved()).apps.weather.city).toBe('Oslo')
     })
 
     it('loses the change when the page is loaded again', async () => {

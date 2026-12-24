@@ -26,8 +26,8 @@ namespace UpdatePassword {
     /// MD5 of the password as lowercase hex, empty when none is set.
     [[nodiscard]] std::string hash();
     Result check(const std::string& password);
-    /// Stores a new password. Returns false if it isn't valid.
-    bool set(const std::string& password);
+    /// Stores a new password. Returns false if it isn't valid or couldn't be saved.
+    [[nodiscard]] bool set(const std::string& password);
     /// MinLength to MaxLength characters.
     [[nodiscard]] bool isValid(const std::string& password);
 }

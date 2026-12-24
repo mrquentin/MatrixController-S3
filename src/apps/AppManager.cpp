@@ -1,8 +1,8 @@
 #include "apps/AppManager.h"
 
-#include <LittleFS.h>
 #include "display/Text.h"
 #include "Log.h"
+#include "Storage.h"
 
 // Saved file layout: {"active": "clock", "apps": {"clock": {...settings}, "text": {...}}}
 
@@ -16,11 +16,7 @@ void AppManager::begin() {
     std::lock_guard lock(_mutex);
 
     JsonDocument doc;
-    if (File file = LittleFS.open(_filePath, FILE_READ)) {
-        const DeserializationError error = deserializeJson(doc, file);
-        file.close();
-        if (error) LOGF("Failed to read %s: %s, using app defaults\n", _filePath, error.c_str());
-    }
+    if (!Storage::load(_filePath, doc)) doc.clear();
 
     const JsonObjectConst saved = doc["apps"];
     for (App* app : _apps) {
@@ -46,24 +42,32 @@ void AppManager::render(IDisplay& display, const uint32_t nowMs) {
 }
 
 AppManager::Result AppManager::activate(const std::string_view id) {
-    std::lock_guard lock(_mutex);
-
-    App* app = find(id);
-    if (!app) return Result::UnknownApp;
-    switchTo(app);
-    return save() ? Result::Ok : Result::NotSaved;
+    std::lock_guard changing(_changing);
+    JsonDocument doc;
+    {
+        std::lock_guard lock(_mutex);
+        App* app = find(id);
+        if (!app) return Result::UnknownApp;
+        switchTo(app);
+        snapshot(doc);
+    }
+    return Storage::save(_filePath, doc) ? Result::Ok : Result::NotSaved;
 }
 
 AppManager::Result AppManager::setConfig(const std::string_view id, const JsonObjectConst config, JsonObject result) {
-    std::lock_guard lock(_mutex);
-
-    App* app = find(id);
-    if (!app) return Result::UnknownApp;
-    AppSettings changes = AppSettings::write(config);
-    app->settings(changes);
-    AppSettings applied = AppSettings::read(result);
-    app->settings(applied);
-    return save() ? Result::Ok : Result::NotSaved;
+    std::lock_guard changing(_changing);
+    JsonDocument doc;
+    {
+        std::lock_guard lock(_mutex);
+        App* app = find(id);
+        if (!app) return Result::UnknownApp;
+        AppSettings changes = AppSettings::write(config);
+        app->settings(changes);
+        AppSettings applied = AppSettings::read(result);
+        app->settings(applied);
+        snapshot(doc);
+    }
+    return Storage::save(_filePath, doc) ? Result::Ok : Result::NotSaved;
 }
 
 void AppManager::describe(JsonObject out) {
@@ -99,21 +103,11 @@ void AppManager::switchTo(App* app) {
     }
 }
 
-bool AppManager::save() {
-    JsonDocument doc;
+void AppManager::snapshot(JsonDocument& doc) const {
     doc["active"] = _active ? _active->id() : nullptr;
     JsonObject apps = doc["apps"].to<JsonObject>();
     for (App* app : _apps) {
         AppSettings values = AppSettings::read(apps[app->id()].to<JsonObject>());
         app->settings(values);
     }
-
-    File file = LittleFS.open(_filePath, FILE_WRITE);
-    if (!file) {
-        LOGF("Failed to open %s for writing\n", _filePath);
-        return false;
-    }
-    serializeJson(doc, file);
-    file.close();
-    return true;
 }

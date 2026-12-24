@@ -44,9 +44,9 @@ The weather service can also not find the city or have no forecast, and
 MultiViewer can have no session. As on the board, a failed refresh leaves the last weather up, so
 change the city to see the error screens.
 
-Saving settings can fail because the file can't be opened, which is shown as an error, or because the
-storage is full. The firmware doesn't notice the second: it reports success, but the file is left
-empty. Reloading the page restores what was really saved, so every setting is then back to its default.
+Saving settings can fail because the file can't be opened or because the storage is full. The firmware's own
+`Storage.cpp` runs here: it applies the change, reports that it wasn't saved, and keeps the file it had.
+Reloading the page restores what was really saved, so such a change is then gone.
 **Restart** doesn't: the page's apps keep running with their settings and faults, while the board starts.
 Starting makes no requests, and the orientation setting is always saved.
 
@@ -178,6 +178,25 @@ requested until it's opened, while the browser tab is hidden, or after it's clos
 
 The Status page also shows the frame rate and the longest time between two frames, measured
 over 5 seconds at a time, next to the memory figures. The apps are drawn 62 times a second at most.
+
+## Settings storage
+
+The panel and app settings are kept as JSON files on a LittleFS partition. The first start creates it,
+so `pio run -t uploadfs` isn't needed: that replaces all saved settings with the files in `data/`.
+The WiFi network and the update password are kept elsewhere (NVS) and survive it.
+
+The Status page tells when the storage has a problem (`storage` in `GET /api/system/status`). While it's
+`damaged` or `unavailable`, nothing can be saved: changes are lost at the next restart, after which
+settings that can't be read are back to their defaults.
+
+| `storage`     | Meaning and what to do |
+|---------------|------------------------|
+| `ok`          | Working |
+| `badFile`     | A settings file couldn't be read at start-up, so its settings are back to their defaults. The file is kept with `.bad` added to its name, until the next bad one. Set them again; shown until the restart |
+| `damaged`     | The file system can't be mounted, or is gone although this board has had one (NVS remembers), as after a files upload cut off early or after running other firmware. It's never formatted by itself, since its files may be recoverable: `esptool.py read_flash 0x450000 0x3B0000 storage.bin` copies it to a computer. If a restart doesn't help, `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi) replaces it |
+| `unavailable` | The partition or a file on it can't be read, or formatting failed. Restart. If that doesn't help, copy the partition as for `damaged` if you need the files, then replace it with `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi). If it still can't be read, the partition table may be another one: `pio run -t upload` over USB writes the right one |
+| `incomplete`  | A files upload over WiFi stopped part way. It still works, but saved settings may be gone after the next restart: upload again, or change and save one setting under Settings and one in an app |
+| `replacing`   | A files upload is running, or done and waiting for the restart. Nothing can be saved meanwhile |
 
 ## Android app
 

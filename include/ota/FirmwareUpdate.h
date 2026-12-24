@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <ArduinoJson.h>
 
 /// Where an update comes from.
@@ -53,9 +54,17 @@ public:
     void cancel(uint32_t attempt, const char* reason);
 
     /// For updaters that write the flash themselves: marks one as running, like begin(). files
-    /// is true when it replaces the file system (LittleFS) instead of the firmware.
+    /// is true when it replaces the file system (LittleFS) instead of the firmware. Call with
+    /// holdStarts() held since before the flash writer (Update) was touched. Returns 0 if refused.
     uint32_t claim(UpdateSource source, size_t size, bool files);
+    /// Keeps other updates from starting while the returned lock is held. For an updater that sets up
+    /// the flash writer before it can claim the update: there is only one writer, so whoever starts in
+    /// between would share it. Hold it briefly, begin() waits for it.
+    [[nodiscard]] std::unique_lock<std::mutex> holdStarts() { return std::unique_lock<std::mutex>(_starting); }
+    /// False while an update runs, and once one is installed: the board is about to restart.
+    [[nodiscard]] bool canStart() const { return _state != State::Running && _state != State::Installed; }
     void progress(uint32_t attempt, size_t written);
+    /// Call once the updater is completely done with the flash writer: another update may start at once.
     void complete(uint32_t attempt, bool succeeded, const char* error = nullptr);
 
     [[nodiscard]] bool isRunning(uint32_t attempt) const { return _state == State::Running && _attempt == attempt; }
@@ -96,6 +105,7 @@ private:
     uint8_t _head[CheckedLength] = {};
     size_t _headLength = 0;
 
+    std::mutex _starting;
     std::atomic<State> _state{State::Idle};
     std::atomic<UpdateSource> _source{UpdateSource::None};
     std::atomic<bool> _files{false};

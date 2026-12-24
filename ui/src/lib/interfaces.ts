@@ -25,8 +25,12 @@ export interface SystemStatus {
     // A restart nobody asked for: crash, hang or power dip
     resetFault: boolean;
     firmwareVersion: string;
+    storage: StorageStatus;
     orientation: OrientationStatus;
 }
+
+// Whether the board can keep its settings, see Storage::Status on the board
+export type StorageStatus = 'ok' | 'badFile' | 'incomplete' | 'damaged' | 'unavailable' | 'replacing';
 
 // Which way up the panel is shown, and the accelerometer reading behind it
 export interface OrientationStatus {

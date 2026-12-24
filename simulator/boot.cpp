@@ -99,8 +99,9 @@ namespace Nvs {
         if (name == "setupPassword") return "matrx234";
         return "";
     }
-    void write(const char*, const char*, const std::string&) {}
-    void remove(const char*, const char*) {}
+    Lookup find(const char*, const char*) { return Lookup::Present; }
+    bool write(const char*, const char*, const std::string&) { return true; }
+    bool remove(const char*, const char*) { return true; }
 }
 void esp_read_mac(uint8_t* mac, int) {
     constexpr uint8_t fake[] = {0x02, 0, 0, 0, 0x05, 0xEE};
@@ -147,6 +148,8 @@ extern "C" {
 
     /// Saves the setting as the web UI does; the firmware applies it where it applies any other.
     EMSCRIPTEN_KEEPALIVE void setOrientationMode(const char* mode) {
+        // A restarted board has its setting before setup() runs
+        if (!Storage::isUsable(Storage::status())) Storage::begin();
         JsonDocument settings;
         settings["display"]["orientation"] = mode;
         (void)config.update(settings.as<JsonObjectConst>());

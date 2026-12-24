@@ -14,9 +14,11 @@ struct WifiCredentials {
 namespace WifiStore {
     /// The network to join; ssid is empty until one has been set up.
     WifiCredentials load();
-    void save(const WifiCredentials& credentials);
+    /// Returns false if they couldn't be saved, after putting the network saved before back if it can.
+    [[nodiscard]] bool save(const WifiCredentials& credentials);
     /// Forgets the network, so the next boot starts in setup mode. The setup password is kept.
-    void clear();
+    /// Returns false if something of it is still saved; trying again is safe.
+    [[nodiscard]] bool clear();
 
     /// Name of the setup network the board creates when it can't join one: "Matrix-" plus three
     /// hex digits from the MAC address, short enough to show on the panel.

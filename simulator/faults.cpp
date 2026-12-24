@@ -1,7 +1,6 @@
 // The network and storage problems chosen on the simulator page.
 #include "faults.h"
 
-#include <LittleFS.h>
 #include <emscripten.h>
 #include <freertos/task.h>
 #include "net/HttpJson.h"

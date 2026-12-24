@@ -50,9 +50,9 @@ out = Path("ui/simulator/generated/matrix.mjs")
 out.parent.mkdir(parents=True, exist_ok=True)
 apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing"
 display = "IDisplay Font5x7 Text ScrollingText Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
-system = "Config RestartPolicy SystemManager net/WifiSetup net/WifiStore sensors/AutoOrientation"
+system = "Config RestartPolicy SystemManager SystemSettings net/WifiSetup net/WifiStore sensors/AutoOrientation"
 sources = [
-    "simulator/main.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp", "simulator/boot.cpp",
+    "simulator/main.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp", "simulator/storage.cpp", "simulator/boot.cpp",
     *(path.as_posix() for path in Path("simulator/esp_qrcode").glob("*.c")),
     *(f"src/apps/{name}.cpp" for name in apps.split()),
     *(f"src/display/{name}.cpp" for name in display.split()),

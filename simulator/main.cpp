@@ -12,6 +12,7 @@
 #include "net/HttpJson.h"
 #include "SystemClock.h"
 #include "Log.h"
+#include "Storage.h"
 #include "Tasks.h"
 
 namespace {
@@ -28,6 +29,7 @@ namespace {
     static_assert(sizeof(Color) == 3);
 
     constexpr auto path = "/apps.json";
+    constexpr auto file = "/littlefs/apps.json";  // where Storage.cpp puts it
     AppManager apps(path);
     ClockApp clockApp;
     WeatherApp weather;
@@ -100,7 +102,8 @@ int postJson(const String& url, const String&, JsonDocument& doc, const JsonDocu
 
 extern "C" {
     EMSCRIPTEN_KEEPALIVE void initPanel(const char* saved) {
-        std::ofstream(path) << saved;
+        Storage::begin();
+        std::ofstream(file) << saved;
         apps.add(clockApp);
         apps.add(weather);
         apps.add(race);
@@ -133,8 +136,8 @@ extern "C" {
 
     /// The saved settings, whatever a storage fault left of them: what the board starts with next time
     EMSCRIPTEN_KEEPALIVE const char* savedApps() {
-        std::ifstream file(path);
-        response.assign(std::istreambuf_iterator<char>(file), {});
+        std::ifstream content(file);
+        response.assign(std::istreambuf_iterator<char>(content), {});
         return response.c_str();
     }
 
