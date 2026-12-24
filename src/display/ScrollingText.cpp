@@ -32,16 +32,17 @@ void ScrollingText::setFont(const Font& font, const uint8_t scale) {
 
 void ScrollingText::draw(IDisplay& display, const uint32_t nowMs) {
     if (!_started) {
-        _x = display.width();
+        _travelled = 0;
         _lastMs = nowMs;
         _started = true;
     }
 
-    _x -= _speed * static_cast<float>(nowMs - _lastMs) / 1000.0f;
+    // From the right edge until the text has fully left the screen. What goes beyond that counts
+    // towards the next round, so late frames don't hold the text back
+    const double cycle = (display.width() + textWidth(_text, *_font, _scale)) * 1000.0;
+    _travelled = std::fmod(_travelled + static_cast<double>(_speed) * (nowMs - _lastMs), cycle);
     _lastMs = nowMs;
 
-    const auto width = static_cast<float>(textWidth(_text, *_font, _scale));
-    if (_x < -width) _x = display.width();
-
-    drawText(display, static_cast<int32_t>(std::floor(_x)), _y, _text, _color, *_font, _scale);
+    const auto x = static_cast<int32_t>(std::floor(display.width() - _travelled / 1000.0));
+    drawText(display, x, _y, _text, _color, *_font, _scale);
 }

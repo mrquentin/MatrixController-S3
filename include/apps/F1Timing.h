@@ -61,6 +61,10 @@ namespace F1 {
         uint32_t fetchedAtMs = 0;     // board millis() when the data was fetched
     };
 
+    /// How old the data is at board time nowMs. Slightly negative when it was fetched, on another
+    /// task, after the frame being drawn took its time.
+    int32_t ageMs(const LiveState& state, uint32_t nowMs);
+
     /// GraphQL query for the next poll. last is the previous answer (nullptr if none): its session
     /// session type decides which of the large topics are worth fetching.
     std::string buildQuery(const LiveState* last);

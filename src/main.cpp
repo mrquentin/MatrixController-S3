@@ -170,7 +170,7 @@ void setup() {
 }
 
 void loop() {
-    const uint32_t now = millis();
+    uint32_t now = millis();
     // Ends the probation of freshly updated firmware once it has been running fine for a while;
     // a crash or restart before that rolls back to the previous one
     FirmwareUpdate::confirmWhenHealthy(now - setupDoneMs);
@@ -197,6 +197,8 @@ void loop() {
     }
 
     networkUpload.handle();
+    // A whole upload may have run in there
+    now = millis();
     // Looks for new GitHub releases in the background now and then, for the web UI to offer
     releaseUpdate.checkWhenDue(now);
 

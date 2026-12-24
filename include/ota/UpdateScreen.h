@@ -23,7 +23,8 @@ private:
     const FirmwareUpdate& _update;
     uint32_t _lastProgressMs = 0;
     uint32_t _shownFailure = 0;
-    // millis() when the latest failure was first shown, 0 once it's been shown long enough
+    // True while the latest failure is on the panel, since _failureShownAtMs
+    bool _showingFailure = false;
     uint32_t _failureShownAtMs = 0;
 };
 
