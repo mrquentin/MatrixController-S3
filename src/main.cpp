@@ -6,6 +6,7 @@
 #include <LittleFS.h>
 #include "Config.h"
 #include "Log.h"
+#include "RestartPolicy.h"
 #include "SystemClock.h"
 #include "SystemManager.h"
 #include "SystemRoutes.h"
@@ -92,6 +93,33 @@ namespace {
         server.begin();
     }
 
+    /// Carries out a restart that was asked for, once it may happen, and says so on the panel shortly
+    /// before. Returns true from then on: nothing else should run any more.
+    bool handleRestart() {
+        // In this order: an update that ends probation by starting is already running by then, and one
+        // that isn't running any more has already noted when it ended, which the time must be read after
+        const bool onProbation = FirmwareUpdate::onProbation();
+        const bool updateRunning = firmwareUpdate.state() == FirmwareUpdate::State::Running;
+        const uint32_t updateEndedMs = firmwareUpdate.endedMs();
+        const uint32_t now = millis();
+        const RestartPolicy::RestartStep step =
+            RestartPolicy::restartStep(systemManager.restartAtMs(), onProbation, updateRunning, updateEndedMs, now);
+
+        static bool shown = false;
+        if (step == RestartPolicy::RestartStep::Wait) {
+            shown = false;
+            return false;
+        }
+        if (!shown) {
+            shown = true;
+            showStatus(display, "Restarting...", systemManager.restartNote());
+        } else if (step == RestartPolicy::RestartStep::Restart) {
+            // Not right after drawing, which takes long enough for an update to start meanwhile
+            ESP.restart();
+        }
+        return true;
+    }
+
     /// Settings saved from the web UI, applied between frames: only the loop task may draw
     void applySavedConfig() {
         if (config.revision() == appliedConfig) return;
@@ -157,16 +185,8 @@ void loop() {
         systemManager.scheduleRestart(firmwareUpdate.replacesFiles() ? "Files updated" : "Update installed");
     }
 
-    // Asked for from the web UI or the setup portal, or by setup mode itself: say so on the panel until
-    // it happens. On probation everything keeps running until the firmware is accepted: restarting
-    // before that would roll it back
-    if (systemManager.restartPending() && !FirmwareUpdate::onProbation()) {
-        static bool shown = false;
-        if (!shown) {
-            shown = true;
-            showStatus(display, "Restarting...", systemManager.restartNote());
-        }
-        systemManager.restartIfDue(now);
+    // Asked for from the web UI or the setup portal, by an update, or by setup mode itself
+    if (handleRestart()) {
         delay(5);
         return;
     }

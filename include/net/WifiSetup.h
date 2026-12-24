@@ -19,7 +19,7 @@
 /// The panel can only be set up once per boot (see Hub75Display::begin), and setup mode needs it set
 /// up differently. So when the saved network turns out to be unreachable, the board restarts straight
 /// into setup mode. That may only be because the router is still starting after a power cut, so setup
-/// mode restarts back into joining it whenever nobody has used the setup network for a while.
+/// mode restarts back into joining it whenever nobody has used it for a while.
 class WifiSetup {
 public:
     WifiSetup(AsyncWebServer& server, SystemManager& system);
@@ -46,7 +46,8 @@ public:
     void loopSetupMode(IDisplay& display, uint32_t now);
 
 private:
-    void drawSetupScreen(IDisplay& display, bool phoneJoined);
+    void drawSetupScreen(IDisplay& display);
+    void retryWhenUnused();
 
     SystemManager& _system;
     CaptivePortal _portal;
@@ -56,7 +57,7 @@ private:
     QrCode _qr;
     uint32_t _lastDrawMs = 0;
     // When a phone was last on the setup network, or when it started
-    uint32_t _lastUsedMs = 0;
+    uint32_t _lastJoinedMs = 0;
 };
 
 #endif

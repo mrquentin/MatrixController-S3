@@ -36,8 +36,12 @@ namespace {
         return nullptr;
     }
 
-    // Set once the running firmware was accepted. Also if that couldn't be stored: waiting longer
-    // wouldn't help, and would keep the board from ever restarting
+    // Accepting is a flash write, which may fail once and then work
+    constexpr int AcceptAttempts = 5;
+    constexpr uint32_t AcceptRetryMs = 50;
+
+    // Set once the running firmware was accepted. Also if that couldn't be stored after all: waiting
+    // longer wouldn't help, and would keep the board from ever restarting
     std::atomic<bool> probationOver{false};
 
     /// True if the flash says that the running firmware still has to be accepted.
@@ -60,8 +64,18 @@ namespace {
     }
 
     void accept() {
-        if (pendingVerify() && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
-            LOGF("Update: running firmware accepted\n");
+        if (pendingVerify()) {
+            esp_err_t error = esp_ota_mark_app_valid_cancel_rollback();
+            for (int attempt = 1; error != ESP_OK && attempt < AcceptAttempts; ++attempt) {
+                delay(AcceptRetryMs);
+                error = esp_ota_mark_app_valid_cancel_rollback();
+            }
+            if (error == ESP_OK) {
+                LOGF("Update: running firmware accepted\n");
+            } else {
+                LOGF("Update: couldn't accept the running firmware (%s), the next restart goes back to the previous one\n",
+                     esp_err_to_name(error));
+            }
         }
         probationOver = true;
     }
@@ -138,7 +152,11 @@ bool FirmwareUpdate::startWriting() {
 }
 
 bool FirmwareUpdate::write(const uint32_t attempt, const uint8_t* data, size_t length) {
-    if (!isRunning(attempt)) return false;
+    if (!isRunning(attempt)) {
+        // The rest of an upload that failed, whose request is only answered once it's all in
+        if (attempt == _attempt) _endedMs = millis();
+        return false;
+    }
     const size_t received = length;
 
     if (_headLength < CheckedLength) {
@@ -198,6 +216,7 @@ void FirmwareUpdate::complete(const uint32_t attempt, const bool succeeded, cons
 
 void FirmwareUpdate::installed() {
     LOGF("Update: installed, boots after the restart\n");
+    _endedMs = millis();
     _state = State::Installed;
 }
 
@@ -207,6 +226,7 @@ void FirmwareUpdate::fail(const char* reason) {
     if (Update.isRunning()) Update.abort();
     strlcpy(_error, reason, sizeof(_error));
     LOGF("Update: failed, %s\n", reason);
+    _endedMs = millis();
     _state = State::Failed;
 }
 

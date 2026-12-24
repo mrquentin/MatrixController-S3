@@ -77,8 +77,3 @@ void SystemManager::scheduleRestart(const std::string& note, const uint32_t dela
     _restartAtMs = (millis() + delayMs) | 1;
     LOGF("Restart scheduled in %u ms\n", static_cast<unsigned>(delayMs));
 }
-
-void SystemManager::restartIfDue(const uint32_t now) const {
-    const uint32_t restartAt = _restartAtMs;
-    if (restartAt != 0 && static_cast<int32_t>(now - restartAt) >= 0) ESP.restart();
-}

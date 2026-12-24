@@ -60,6 +60,9 @@ public:
 
     [[nodiscard]] bool isRunning(uint32_t attempt) const { return _state == State::Running && _attempt == attempt; }
     [[nodiscard]] State state() const { return _state; }
+    /// millis() when the last update was installed or failed, 0 before that. While the rest of a
+    /// failed upload still comes in this moves along, as the request is only answered after it.
+    [[nodiscard]] uint32_t endedMs() const { return _endedMs; }
     [[nodiscard]] bool replacesFiles() const { return _files; }
     [[nodiscard]] size_t written() const { return _written; }
     /// 0 when unknown
@@ -74,7 +77,8 @@ public:
     /// or tried to join a WiFi network that can't be reached: that isn't the firmware's fault, and
     /// all it can show without one. Call from the loop task.
     static void confirmWhenHealthy(uint32_t upForMs);
-    /// True while restarting would go back to the previous firmware. Safe to call from any task.
+    /// True while restarting would go back to the previous firmware. An update that ends this by
+    /// starting already counts as running then. Safe to call from any task.
     [[nodiscard]] static bool onProbation();
     [[nodiscard]] static const char* version();
 
@@ -98,6 +102,8 @@ private:
     std::atomic<size_t> _written{0};
     std::atomic<size_t> _size{0};
     std::atomic<uint32_t> _attempt{0};
+    // Written before _state says that the update ended
+    std::atomic<uint32_t> _endedMs{0};
     char _error[64] = {};
 };
 
