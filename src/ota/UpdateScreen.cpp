@@ -19,11 +19,12 @@ bool UpdateScreen::draw(IDisplay& display, const uint32_t now) {
     }
 
     // A failed firmware update changed nothing: it went to the spare slot, the running firmware
-    // simply carries on. A file system update writes over the files in place, so those may be gone
+    // simply carries on. A file system update writes over the files in place, so those may be gone,
+    // unless it failed before anything arrived
     if (_update.state() == FirmwareUpdate::State::Failed && _update.attempt() != _shownFailure) {
         _shownFailure = _update.attempt();
         _failureShownAtMs = now | 1;
-        showStatus(display, "Update failed", _update.replacesFiles() ? "Files incomplete" : "Nothing changed",
+        showStatus(display, "Update failed", _update.replacesFiles() && _update.written() > 0 ? "Files incomplete" : "Nothing changed",
                    "See the web page");
     }
     if (_failureShownAtMs == 0) return false;

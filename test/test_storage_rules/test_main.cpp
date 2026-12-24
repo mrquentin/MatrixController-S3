@@ -63,10 +63,14 @@ void test_boot_formats_only_a_board_known_to_be_new() {
 }
 
 void test_failed_upload_that_wrote_something() {
-    for (const Status before : Statuses) {
-        assertStatus(Status::Incomplete, afterFailedUpload(true, true, before));
-        assertStatus(Status::Damaged, afterFailedUpload(false, true, before));
-    }
+    for (const Status before : Statuses) assertStatus(Status::Damaged, afterFailedUpload(false, true, before));
+
+    assertStatus(Status::Incomplete, afterFailedUpload(true, true, Status::Ok));
+    assertStatus(Status::Incomplete, afterFailedUpload(true, true, Status::BadFile));
+    assertStatus(Status::Incomplete, afterFailedUpload(true, true, Status::Incomplete));
+    // Saving stays off, as there may still be a file to protect
+    assertStatus(Status::Damaged, afterFailedUpload(true, true, Status::Damaged));
+    assertStatus(Status::Unavailable, afterFailedUpload(true, true, Status::Unavailable));
 }
 
 void test_failed_upload_that_wrote_nothing() {

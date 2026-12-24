@@ -32,15 +32,15 @@ so `pio run -t uploadfs` isn't needed: that replaces all saved settings with the
 The WiFi network and the update password are kept elsewhere (NVS) and survive it.
 
 The Status page tells when the storage has a problem (`storage` in `GET /api/system/status`). While it's
-`damaged` or `unavailable`, the controller runs with default settings and changes are lost at the next
-restart.
+`damaged` or `unavailable`, nothing can be saved: changes are lost at the next restart, after which
+settings that can't be read are back to their defaults.
 
 | `storage`     | Meaning and what to do |
 |---------------|------------------------|
 | `ok`          | Working |
 | `badFile`     | A settings file couldn't be read at start-up, so its settings are back to their defaults. The file is kept with `.bad` added to its name, until the next bad one. Set them again; shown until the restart |
 | `damaged`     | The file system can't be mounted, or is gone although this board has had one (NVS remembers), as after a files upload cut off early or after running other firmware. It's never formatted by itself, since its files may be recoverable: `esptool.py read_flash 0x450000 0x3B0000 storage.bin` copies it to a computer. If a restart doesn't help, `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi) replaces it |
-| `unavailable` | The partition or a file on it can't be read, or formatting failed. Restart, then flash again over USB with `pio run -t upload` |
+| `unavailable` | The partition or a file on it can't be read, or formatting failed. Restart. If that doesn't help, copy the partition as for `damaged` if you need the files, then replace it with `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi). If it still can't be read, the partition table may be another one: `pio run -t upload` over USB writes the right one |
 | `incomplete`  | A files upload over WiFi stopped part way. It still works, but saved settings may be gone after the next restart: upload again, or change and save one setting under Settings and one in an app |
 | `replacing`   | A files upload is running, or done and waiting for the restart. Nothing can be saved meanwhile |
 

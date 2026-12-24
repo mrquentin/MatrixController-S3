@@ -33,10 +33,13 @@ namespace StorageRules {
     /// The status after an upload that failed, once mounting the files was tried again. One that wrote
     /// nothing leaves the status from before it. But if the files worked then and can't be mounted now,
     /// they're out of reach until the restart, though not damaged.
+    /// Storage that wasn't usable before doesn't become so without a restart: there may be a file it
+    /// couldn't set aside, and what arrived may not have reached the flash to replace that yet.
     inline Storage::Status afterFailedUpload(const bool mounted, const bool written, const Storage::Status before) {
-        if (written) return mounted ? Storage::Status::Incomplete : Storage::Status::Damaged;
-        if (!mounted && Storage::isUsable(before)) return Storage::Status::Unavailable;
-        return before;
+        if (written && !mounted) return Storage::Status::Damaged;
+        if (!Storage::isUsable(before)) return before;
+        if (!mounted) return Storage::Status::Unavailable;
+        return written ? Storage::Status::Incomplete : before;
     }
 
     enum class Content : uint8_t { Valid, Bad, OutOfMemory };

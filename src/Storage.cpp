@@ -48,14 +48,20 @@ namespace {
             && esp_partition_read(partition, LittleFsLayout::BlockSize, second, LittleFsLayout::HeadLength) == ESP_OK;
     }
 
+    // Far more than all settings take. A damaged file could claim any size, and running out of memory
+    // on it at every boot would leave no way to replace it
+    constexpr size_t MaxFileLength = 32 * 1024;
+
     /// Reads a whole file. Returns 0, or the errno of what went wrong.
     int readFile(const std::string& path, std::string& content) {
         FILE* file = fopen(path.c_str(), "r");
         if (!file) return errno;
         char buffer[256];
         size_t length;
-        while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0) content.append(buffer, length);
-        const int error = ferror(file) ? errno : 0;
+        while (content.size() <= MaxFileLength && (length = fread(buffer, 1, sizeof(buffer), file)) > 0) {
+            content.append(buffer, length);
+        }
+        const int error = ferror(file) ? errno : content.size() > MaxFileLength ? EFBIG : 0;
         fclose(file);
         return error;
     }

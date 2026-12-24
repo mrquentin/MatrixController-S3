@@ -54,7 +54,7 @@ public:
 
     /// For updaters that write the flash themselves: marks one as running, like begin(). files
     /// is true when it replaces the file system (LittleFS) instead of the firmware. Call with
-    /// holdStarts() held since before the flash writer (Update) was touched.
+    /// holdStarts() held since before the flash writer (Update) was touched. Returns 0 if refused.
     uint32_t claim(UpdateSource source, size_t size, bool files);
     /// Keeps other updates from starting while the returned lock is held. For an updater that sets up
     /// the flash writer before it can claim the update: there is only one writer, so whoever starts in

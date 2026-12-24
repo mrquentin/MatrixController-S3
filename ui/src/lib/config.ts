@@ -56,7 +56,9 @@ export const STORAGE_PROBLEMS: Record<Exclude<StorageStatus, 'ok'>, {title: stri
     unavailable: {
         title: 'Settings can\'t be read or saved',
         message: 'The storage can\'t be opened, so changes are lost at the next restart. Restart the controller first. '
-            + 'If this stays, flash the firmware again over USB with "pio run -t upload".',
+            + 'If this stays, run "pio run -t uploadfs" over USB or "pio run -e ota -t uploadfs" over WiFi. That resets the '
+            + 'panel and app settings; the WiFi network and update password are kept. If that doesn\'t help either, flash the '
+            + 'firmware again over USB with "pio run -t upload".',
     },
     replacing: {
         title: 'The files are being replaced',
