@@ -7,6 +7,157 @@ a clock, weather, live F1 timing (from MultiViewer) and scrolling text, set up f
 - `ui/`: the web UI (Svelte), built into the firmware as `include/ui/*.h`
 - `android/`: a small Android app that shows the web UI full screen (see below)
 - `test/`: firmware unit tests, run on the computer
+- `simulator/`, `ui/simulator/`: browser simulator for the firmware apps
+
+## Running without a board
+
+With Node.js 22+, Python 3, PlatformIO and an active [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html),
+run these commands from the repository root. The SDK has to be the version in `simulator/emscripten-version`.
+
+```sh
+npm ci --prefix ui
+npm run simulator
+```
+
+The simulator opens in your browser. Choose **Show** to switch apps or select an app's name
+to edit its settings. Changes are stored locally in that browser. The panel can be flipped,
+paused, sped up, shown fullscreen, saved as a PNG or recorded in browsers with MediaRecorder.
+Keep the tab visible while recording: browsers stop drawing hidden tabs, so the clip freezes until you return.
+**Restart** shows what the panel does before the apps, see below. A recording carries on through it.
+Vite reloads UI edits automatically. Restart the command after changing C++.
+
+For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/index.html`
+in a browser. The file includes the WebAssembly and UI and works offline. As it also contains the QR
+encoder in `simulator/esp_qrcode/`, the page shows that library's notices under **Licences**.
+
+The simulator compiles AppManager, all four apps, their settings and drawing code from
+`src/`. The build puts `simulator/include/` first on the include path to substitute browser
+adapters for board dependencies. Clock uses browser time. Weather and F1 use local sample
+responses, so changing the city or MultiViewer address makes no network requests.
+Choose weather conditions, switch race flags, cycle through a sample sequence or close the pit lane.
+F1 also has sample practice, qualifying, sprint and testing sessions, before the start, running, stopped
+and over. Their clock runs on the simulated time, so it follows the pause button and playback speed.
+
+**Network and storage** makes things go wrong. The network delay applies to each request, in the
+panel's time, so pausing or speeding up the panel does the same to a request on its way. Both services can
+answer with an error, time out (after the firmware's own timeout, which a longer delay also runs
+into) or be unreachable, which means refused at once: for a PC that is switched off, use the timeout.
+The weather service can also not find the city or have no forecast, and
+MultiViewer can have no session. As on the board, a failed refresh leaves the last weather up, so
+change the city to see the error screens.
+
+Saving settings can fail because the file can't be opened or because the storage is full. The firmware's own
+`Storage.cpp` runs here: it applies the change, reports that it wasn't saved, and keeps the file it had.
+Reloading the page restores what was really saved, so such a change is then gone.
+**Restart** doesn't: the page's apps keep running with their settings, faults, F1 session or recording, while
+the board starts.
+Starting makes no requests. The orientation setting never shows a failed save, and is Auto again after reloading.
+
+OTA, the web server, electrical brightness and HUB75 timing require a board. The frame rate,
+render time and memory below the picture are this browser's, and say nothing about a board's.
+
+To see a real panel next to the simulated one, give the development server the board's address. It
+passes on the picture and nothing else, so the simulator can't change the board:
+
+```sh
+VITE_BOARD=http://matrixcontroller.local npm run simulator
+```
+
+In PowerShell, run `$env:VITE_BOARD = 'http://matrixcontroller.local'` first. The standalone file has
+no live view and makes no network requests.
+
+### Starting, WiFi and orientation
+
+**Restart** takes the board through its test pattern, connecting and address screens to the apps. With
+**WiFi** set to a wrong password or a missing network, it shows "No WiFi", restarts into setup mode and
+shows the QR code of a setup network. **Phone on setup network** shows it with a phone connected.
+
+This runs the firmware's own `setup()` and `loop()` from `src/main.cpp`, with `WifiSetup`, `WifiStore`,
+`QrCode`, `Hub75Display`, `Config` and `SystemManager`, so the screens, their order, delays and timeouts
+are the board's. Its `delay()` waits for the simulator's time, so pausing and speeding up work here too.
+
+**Panel hangs** sets what the accelerometer reads. `AutoOrientation` and `Orientation` decide what to do
+about it, as on the board: they follow once the panel has been turned over for 400 ms, and keep the last
+orientation when it's on its side, flat or without a sensor. The board only looks for the sensor when it
+starts. The line below shows the readings and orientation the firmware reports.
+
+**Orientation** is the web UI's setting, and **Flip** the same as its Flipped mode, which ignores the
+sensor. The apps turn at once. While the board is starting, a new setting waits until its address screen,
+and in setup mode until the next restart. The simulator says so when a setting is waiting.
+
+Imitated, in `simulator/boot.cpp` and `simulator/include/`:
+
+- The radio: joining, or being turned down, always takes 2.5 seconds. A real radio may report a wrong
+  password as a lost connection instead, and the board then only gives up after 15 seconds.
+- The accelerometer chip: steady readings, available at once. The view stays level when the panel is on
+  its side.
+- The networks, passwords and the address shown. The setup network is made up too: a phone can scan its
+  code, but not join.
+- The HUB75 driver: it keeps the picture the firmware sends, without the panel's timing or brightness.
+- A restart takes no time. While the browser is loading the board's program, its clock stands still.
+- After the address screen, the apps the page was already running take over. They don't start afresh.
+- The setup screen has all its colours. The board shows fewer there, to refresh faster for cameras.
+
+`simulator/build.py` refuses another Emscripten version and fetches the ArduinoJson version pinned in
+`platformio.ini`. The apps are compiled against the real headers in `include/`, so a changed
+declaration that the simulator doesn't follow fails to build.
+
+The apps' background jobs run in the firmware's own `PeriodicTask.cpp`, on the few FreeRTOS calls in
+`simulator/Tasks.cpp`. A job that waits for the network is suspended with Emscripten's Asyncify. Only
+the functions listed in `simulator/build.py`, and the ones calling a wait directly, can be suspended:
+if a job ever reaches the network through another function pointer or virtual call, add that caller there.
+
+### F1 recordings
+
+**Open recording** in the F1 app plays back recorded MultiViewer replies on the simulated clock. The file is
+read in the browser and never leaves the page. Try `simulator/recordings/synthetic-qualifying.jsonl`, which
+is made up, not real timing data. To record your own session, name the PC that runs MultiViewer:
+
+```sh
+python simulator/record.py 192.168.1.20 session.jsonl    # until Ctrl+C
+```
+
+A recording is a text file with one JSON object per line (up to 512 MB, where the recorder stops, and 8 MB per
+line). A last line that was cut off is ignored:
+
+```json
+{"t": 946728000000, "response": {"data": {"f1LiveTimingState": {}, "f1LiveTimingClock": {}}}}
+```
+
+`t` is when the reply arrived, in ms, and never goes back. Use the same clock as the reply's `systemTime`
+(Unix time), or the session clock is off. `response` is the GraphQL reply as MultiViewer sent it. Other fields
+are ignored. Each poll gets the newest reply at that time, reduced to what the firmware's query and
+filter ask for, so a field that the firmware forgets to request is missing here too. The sample race,
+session and status controls are off meanwhile, but the faults in **Network and storage** apply.
+The recording starts with the first reply that gets through and runs on while others don't, so the position shown is
+that of the last reply the app got.
+
+### Simulator tests
+
+```sh
+npm run simulator:test
+```
+
+This builds the WebAssembly and runs the tests in `ui/simulator/`. They draw frames at chosen
+times with chosen sample data, so they don't depend on the computer's clock or time zone. A few
+frames are compared with the pictures in `ui/simulator/frames/`, text files with one character per
+LED. When a change to the drawing is intended, redraw them and review their diff:
+
+```sh
+npm run simulator:update
+```
+
+To check the page itself in Chromium after `npm run simulator:build`:
+
+```sh
+python -m pip install -r simulator/requirements.txt
+python -m playwright install chromium
+python simulator/smoke.py
+```
+
+`python simulator/test_record.py` tests the recorder against a fake MultiViewer on this computer.
+
+CI runs all of this. When a test fails, its `simulator-frames` artifact has the redrawn frames.
 
 ## Building and flashing
 
@@ -30,6 +181,33 @@ A reverse proxy in front of it must therefore pass `Host` on unchanged, includin
 The picture follows the board's accelerometer, so the panel can hang either way up (landscape only).
 Settings → Panel → Orientation can fix it upright or flipped instead; Status → Orientation shows the
 sensor's readings.
+
+## Watching the panel from the web UI
+
+Status → Live view → Show displays what the panel shows now, about five times a second. Nothing is
+requested until it's opened, while the browser tab is hidden, or after it's closed.
+
+- The picture is `GET /api/system/panel`: width and height (16-bit, little-endian), then red, green and
+  blue bytes row by row, 24,580 bytes in all. It's read-only. Without a picture to give, the answer is 503
+  with the reason as JSON.
+- Each viewer uses about 1 Mbit/s of WiFi. Three can be sent a picture at the same moment; a further one
+  is asked to try again, which the page does by itself.
+- The panel driver can't give its pixels back, so the firmware draws them a second time while somebody
+  watches: 49 to 74 KB of PSRAM with one viewer, 123 KB at most with slow ones, freed once nobody has
+  asked for 3 seconds. Each picture on its way also takes about 10 KB of internal memory for the network.
+  Without enough memory the page says so instead of showing an old picture, and the panel carries on.
+- The picture is always the right way up and in full colour, whatever the panel's orientation and brightness.
+- Update progress and "Update failed" show like any other screen, but pictures come slower while the
+  board writes to its flash. "Restarting..." stays until the board goes away; the page then dims the last
+  picture, as it does after 2 seconds without a new one, and picks up again when the board is back on
+  the network, usually at the screen with its address.
+- A screen drawn only once ("Restarting...", "Update failed") can't be shown if the live view was opened
+  after it: the page waits for the next picture.
+- The test pattern, the WiFi connection screens and setup mode are never mirrored: the web UI isn't
+  running then. So the setup network's password can't be read this way.
+
+The Status page also shows the frame rate and the longest time between two frames, measured
+over 5 seconds at a time, next to the memory figures. The apps are drawn 62 times a second at most.
 
 ## Settings storage
 
@@ -77,7 +255,8 @@ npm run check --prefix ui     # UI type checks
 
 ## Releases
 
-Every pull request runs the UI checks, the firmware tests and the firmware build
+Every pull request runs the UI checks, the firmware tests and build, the simulator's tests and the
+Android build
 (`.github/workflows/ci.yml`). Merging to `main` releases automatically
 (`.github/workflows/release.yml`): [semantic-release](https://semantic-release.gitbook.io/) picks the
 next version from the commits since the last release, builds the firmware with it and publishes a

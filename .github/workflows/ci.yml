@@ -1,5 +1,6 @@
-# Checks every pull request: the web UI (types, tests, build), the firmware's unit tests, the
-# firmware build and the Android app build. The release workflow runs it again on main before publishing.
+# Checks every pull request: the web UI (types, tests, build), the firmware's unit tests, the firmware
+# build, the browser simulator (build, tests, smoke test) and the Android app build. The release
+# workflow runs it again on main before publishing.
 name: CI
 
 on:
@@ -82,6 +83,61 @@ jobs:
           name: firmware
           path: .pio/build/adafruit_matrixportal_esp32s3/firmware.bin
           retention-days: 14
+
+  simulator:
+    name: Simulator
+    runs-on: ubuntu-latest
+    # Boards don't run it, so it blocks pull requests but not releases
+    continue-on-error: ${{ github.event_name != 'pull_request' }}
+    # A test can't interrupt simulated firmware that never returns
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - id: emscripten
+        run: echo "version=$(cat simulator/emscripten-version)" >> "$GITHUB_OUTPUT"
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ steps.emscripten.outputs.version }}
+          actions-cache-folder: emsdk-cache
+          # The default key starts with the workflow's name, so pull requests couldn't use what the
+          # release workflow cached on main
+          cache-key: emsdk-${{ steps.emscripten.outputs.version }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('simulator/requirements.txt') }}
+      - run: npm ci --prefix ui
+      # simulator/build.py gets ArduinoJson from PlatformIO
+      - run: pip install platformio -r simulator/requirements.txt
+      - run: python -m playwright install --with-deps --only-shell chromium
+      # Its types are checked with the web UI's, above
+      - name: Build
+        run: npm run simulator:build
+      - name: Test
+        id: test
+        run: npm run simulator:test --prefix ui
+      # The log shows what changed. If the new frames are right, the artifact's files can be committed
+      - name: Redraw the reference frames
+        if: failure() && steps.test.outcome == 'failure'
+        run: npm run simulator:test --prefix ui -- -u || true
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.test.outcome == 'failure'
+        with:
+          name: simulator-frames
+          path: ui/simulator/frames
+          retention-days: 14
+      - name: Test the F1 recorder
+        run: python simulator/test_record.py
+      - name: Smoke test
+        run: python simulator/smoke.py
 
   android:
     name: Android app build
