@@ -48,10 +48,10 @@ if installed() != pin:
 
 out = Path("ui/simulator/generated/matrix.mjs")
 out.parent.mkdir(parents=True, exist_ok=True)
-apps = "AppManager AppSettings ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing"
+apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing"
 display = "IDisplay Font5x7 Text ScrollingText Shapes"
 sources = [
-    "simulator/main.cpp", "simulator/Tasks.cpp",
+    "simulator/main.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp",
     *(f"src/apps/{name}.cpp" for name in apps.split()),
     *(f"src/display/{name}.cpp" for name in display.split()),
 ]
@@ -72,5 +72,9 @@ with tempfile.TemporaryDirectory() as objects, ThreadPoolExecutor(os.cpu_count()
         compiler, "-O2", *pool.map(compile_source, sources),
         "--no-entry", "-sMODULARIZE", "-sSINGLE_FILE", "-sENVIRONMENT=web",
         "-sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8", "-Wl,--wrap=time",
+        # Lets tasks wait, see Tasks.cpp. Instrumenting every function that calls through a pointer
+        # would double the WebAssembly, so the ones on the way into a job are listed instead
+        "-sASYNCIFY", "-sASYNCIFY_IMPORTS=leaveTask", "-sASYNCIFY_IGNORE_INDIRECT",
+        "-sASYNCIFY_ADD=taskMain,PeriodicTask::*",
         "-o", str(out)
     ], check=True)

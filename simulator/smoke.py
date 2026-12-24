@@ -60,6 +60,21 @@ with sync_playwright() as playwright:
     page.reload()
     page.get_by_text("Text", exact=True).click()
     assert page.locator("textarea").input_value() == "Test matrix"
+    # Faults: a request in flight, one that fails, and a save that fails but still applies
+    button("Apps").click()
+    page.get_by_text("Network and storage").click()
+    page.get_by_label("Network delay (ms)").fill("60000")
+    page.get_by_label("Playback speed").select_option(label="10×")
+    button("Show F1 on the panel").click()
+    page.get_by_label("Sample race").wait_for()
+    connecting = frame()
+    changed(connecting)  # MultiViewer's 3 s timeout, well before the delay
+    page.get_by_label("Saving settings").select_option(label="Can't open the file")
+    button("Show Weather on the panel").click()
+    page.get_by_text("Applied, but couldn't be saved").wait_for()
+    page.get_by_label("Sample weather").wait_for()
+    page.reload()
+    page.get_by_label("Sample race").wait_for()
     assert not errors, errors
     browser.close()
-    print("Passed clock, weather, F1, scrolling text and persistence")
+    print("Passed clock, weather, F1, scrolling text, persistence and faults")
