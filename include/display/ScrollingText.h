@@ -34,7 +34,9 @@ private:
     const Font* _font = &Fonts::Font5x7;
     uint8_t _scale = 1;
 
-    float _x = 0.0f;
+    // Distance scrolled since the text was at the right edge, in thousandths of a pixel: whole
+    // speeds times whole milliseconds then add up exactly, however the time is cut into frames
+    double _travelled = 0;
     uint32_t _lastMs = 0;
     bool _started = false;
 };
