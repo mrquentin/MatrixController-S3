@@ -2,7 +2,7 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import Icon from "$lib/Icon.svelte";
 
-    // info: news rather than something that went wrong
+    // info: news rather than something that went wrong. Belongs inside a role="status" that is always there
     let { title, message, info = false, action = 'Try again', onAction }: {
         title: string,
         message: string,
@@ -12,7 +12,7 @@
     } = $props();
 </script>
 
-<div role={info ? 'status' : 'alert'} class="flex items-start gap-3 rounded-box px-4 py-3 {info ? 'bg-primary/10 text-primary' : 'bg-error/10 text-error'}">
+<div role={info ? undefined : 'alert'} class="flex items-start gap-3 rounded-box px-4 py-3 {info ? 'bg-primary/10 text-primary' : 'bg-error/10 text-error'}">
     <Icon name={info ? 'refresh' : 'warning'} class="mt-0.5 size-5 shrink-0"/>
     <div>
         <p class="font-semibold">{title}</p>

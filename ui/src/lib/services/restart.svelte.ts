@@ -1,5 +1,6 @@
 import {apiRequest} from "$lib/api";
 import {ENDPOINTS} from "$lib/config";
+import type {Failure} from "$lib/failures";
 import type {SystemStatus} from "$lib/interfaces";
 import {firmwareStore} from "$lib/services/firmware.svelte";
 
@@ -20,15 +21,28 @@ export interface RestartNotice {
     message: string;
     // Where the board should turn up again, missing when it isn't expected back
     address?: string;
+    // What to say if it runs on, for when the answer got lost and it isn't known to restart
+    failure?: Failure;
+}
+
+// When the board was asked for what ends in a restart. uptime: the last one known by then, for when it may
+// have restarted sooner after that than the 2 seconds it waits when a restart is asked for
+export interface Moment {
+    at: number;
+    uptime?: typeof firmwareStore.uptime;
 }
 
 // Whether an answer comes from after the restart. askedAt is when the answer was asked for, since when the
-// restart was: the board waits 2 seconds before it restarts. Going by when requests were sent rather than
-// answered makes a late answer look too old, never too new. gone: the last request wasn't answered
-export function hasRestarted(uptimeSeconds: unknown, askedAt: number, since: number, gone: boolean): boolean {
+// restart was. Going by when requests were sent rather than answered makes a late answer look too old, never
+// too new. gone: the last request wasn't answered
+export function hasRestarted(uptimeSeconds: unknown, askedAt: number, since: Moment, gone: boolean): boolean {
     // Without a usable uptime, all there is to go by is that the board was away
     if (typeof uptimeSeconds !== 'number' || !(uptimeSeconds >= 0)) return gone;
-    return askedAt - uptimeSeconds * 1000 > since;
+    if (askedAt - uptimeSeconds * 1000 > since.at) return true;
+    // Too close to tell by that, but then the uptime is behind the earlier one. It's in whole seconds, and
+    // the clocks differ a little
+    const { uptime } = since;
+    return !!uptime && uptimeSeconds + 1 < uptime.seconds + (askedAt - uptime.at) / 1000 * 0.999;
 }
 
 // Follows a restart from any page until the board is back
@@ -39,14 +53,15 @@ export class RestartStore {
 
     private misses = $state(0);
     private held = $state(0);
-    private since = 0;
+    private since: Moment = { at: 0 };
     private version: string | undefined;
     private watching = false;
 
     get phase(): 'none' | 'restarting' | 'held' | 'missing' | 'unchanged' {
         if (!this.notice) return 'none';
         if (this.misses > 0) return this.misses >= MISSING_AFTER && this.notice.address ? 'missing' : 'restarting';
-        return this.held >= UNCHANGED_AFTER ? 'unchanged' : this.held >= HELD_AFTER ? 'held' : 'restarting';
+        if (this.held >= (this.notice.failure ? HELD_AFTER : UNCHANGED_AFTER)) return 'unchanged';
+        return this.held >= HELD_AFTER ? 'held' : 'restarting';
     }
 
     // Not the moment to ask for another restart
@@ -54,8 +69,13 @@ export class RestartStore {
         return this.phase === 'restarting' || this.phase === 'held';
     }
 
+    // The notice tells why nothing loads, and everything is loaded again after it
+    get away(): boolean {
+        return this.pending || this.phase === 'missing';
+    }
+
     // since: when the request was sent whose answer said that the board will restart
-    expect(notice: RestartNotice, since: number): void {
+    expect(notice: RestartNotice, since: Moment): void {
         this.notice = notice;
         this.since = since;
         this.version = firmwareStore.current;
@@ -80,7 +100,7 @@ export class RestartStore {
                 this.misses = Date.now() - roundStart > INTERRUPTED_MS ? 1 : this.misses + 1;
                 continue;
             }
-            firmwareStore.seen(data.firmwareVersion);
+            firmwareStore.seen(data.firmwareVersion, data.uptimeSeconds);
             // Keeps the notice up meanwhile
             if (firmwareStore.reloading) return;
             const updated = this.version !== undefined && data.firmwareVersion !== this.version;

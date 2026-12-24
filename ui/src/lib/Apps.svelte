@@ -1,8 +1,11 @@
 <script lang="ts">
-    import type {AppConfig, AppInfo, AppsState, ConfigState} from "$lib/interfaces";
+    import type {AppInfo, AppsState, ConfigState} from "$lib/interfaces";
     import {apiRequest} from "$lib/api";
-    import {requestFailure, settleSwitch, type Failure} from "$lib/failures";
+    import {requestFailure, settleSwitch, wasApplied, type Failure} from "$lib/failures";
+    import {inOrder} from "$lib/order";
     import {busyStore} from "$lib/services/busy.svelte";
+    import {appForm} from "$lib/services/form.svelte";
+    import {restartStore} from "$lib/services/restart.svelte";
     import {ENDPOINTS} from "$lib/config";
     import {untrack} from "svelte";
     import {push} from "$lib/motion";
@@ -12,11 +15,7 @@
     import AppDetail from "$lib/AppDetail.svelte";
     import Icon, {type IconName} from "$lib/Icon.svelte";
 
-    let { config, returns = 0 }: {
-        config: ConfigState | null,
-        // Counts the board's restarts, which lose changes it couldn't save
-        returns?: number
-    } = $props();
+    let { config }: { config: ConfigState | null } = $props();
 
     // Known apps get their own glyph and tint; new firmware apps fall back to a generic tile
     const APP_STYLE: Record<string, { icon: IconName, tint: string }> = {
@@ -31,23 +30,31 @@
     let failure = $state<Failure | null>(null);
     // The board's state couldn't be read, so what's shown may be out of date
     let stale = $state(false);
+    let shownFailure = $derived(stale && restartStore.away ? null : failure);
     let openId = $state<string | null>(null);
 
     let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
     let openApp = $derived(apps?.apps.find(a => a.id === openId));
 
-    // Only the latest switch decides what's shown as active
+    // Counts when a switch starts and when it's through. Only the latest one decides what's shown as active
     let latest = 0;
+    // Switches are sent one after another, or the board could end up with the wrong one
+    let switching: Promise<void> = Promise.resolve();
     // The last app known to be on the panel
     let shown: string | null = null;
 
+    const loads = inOrder();
+
     async function load() {
         const request = latest;
-        const response = await busyStore.run(() => apiRequest<AppsState>(ENDPOINTS.APPS));
+        const askedAt = Date.now();
+        const response = await busyStore.run(() => loads(apiRequest<AppsState>(ENDPOINTS.APPS)));
+        if (!response) return;
         const switched = request !== latest;
         if (response.data) {
             const active = switched && apps ? apps.active : response.data.active;
             apps = { ...response.data, active };
+            for (const app of apps.apps) appForm(app.id).sync(app.config, askedAt);
         }
         // A switch made meanwhile tells how that went itself
         if (switched) return;
@@ -62,18 +69,29 @@
         const request = ++latest;
         apps.active = app.id;
         failure = null;
-        await busyStore.run(async () => {
+        const previous = switching;
+        await (switching = busyStore.run(async () => {
+            await previous;
+            if (request !== latest) return;
             const change = await apiRequest<null>(ENDPOINTS.APP_ACTIVE, "POST", {id: app.id});
-            if (!change.error) shown = app.id;
-            if (!change.error || request !== latest) return;
+            if (wasApplied(change)) shown = app.id;
+            if (request !== latest) return;
+            if (change.error === null) {
+                latest++;
+                // A list loaded meanwhile may have shown the previous one
+                apps!.active = app.id;
+                return;
+            }
 
-            const current = await apiRequest<AppsState>(ENDPOINTS.APPS);
-            if (!apps || request !== latest) return;
-            const settled = settleSwitch(change, app, shown, current);
-            apps.active = shown = settled.active;
+            const current = await loads(apiRequest<AppsState>(ENDPOINTS.APPS));
+            if (request !== latest) return;
+            latest++;
+            // Without an answer of its own, a newer list is shown already
+            const settled = settleSwitch(change, app, shown, current ?? { data: apps, error: null });
+            apps!.active = shown = settled.active;
             failure = settled.failure;
-            stale = !current.data;
-        });
+            stale = current?.data === null;
+        }));
     }
 
     function open(id: string | null) {
@@ -82,14 +100,9 @@
         window.scrollTo({ top: 0 });
     }
 
-    function saved(id: string, appConfig: AppConfig) {
-        const app = apps?.apps.find(a => a.id === id);
-        if (app) app.config = appConfig;
-    }
-
     // At first, and again after every restart
     $effect(() => {
-        returns;
+        restartStore.returns;
         untrack(load);
     });
 </script>
@@ -97,16 +110,16 @@
 {#if openApp}
     <div in:push={{ direction: 1 }}>
         {#key openApp.id}
-            <AppDetail app={openApp} active={apps?.active === openApp.id} {failure}
-                       onActivate={() => activate(openApp)} onBack={() => open(null)} onSaved={saved}/>
+            <AppDetail app={openApp} active={apps?.active === openApp.id} failure={shownFailure} onRetry={stale ? load : undefined}
+                       onActivate={() => activate(openApp)} onBack={() => open(null)}/>
         {/key}
     </div>
 {:else}
     <div in:push={{ direction: -1 }}>
         <PageHeader title="Apps"/>
 
-        {#if failure}
-            <div class="mb-6"><Alert {...failure} onAction={stale ? load : undefined}/></div>
+        {#if shownFailure}
+            <div class="mb-6"><Alert {...shownFailure} onAction={stale ? load : undefined}/></div>
         {/if}
 
         {#if config}
@@ -122,6 +135,7 @@
                     {#each apps.apps as app (app.id)}
                         {@const style = APP_STYLE[app.id] ?? FALLBACK_STYLE}
                         {@const isActive = apps.active === app.id}
+                        {@const form = appForm(app.id)}
                         <li class="grouped-row gap-0 p-0">
                             <button type="button" class="pressable-row flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left transition-colors"
                                     onclick={() => open(app.id)}>
@@ -130,8 +144,8 @@
                                 </span>
                                 <span class="min-w-0">
                                     <span class="block truncate">{app.name}</span>
-                                    <span class="block text-[0.8125rem] {isActive ? 'text-success' : 'text-base-content/50'}">
-                                        {isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
+                                    <span class="block text-[0.8125rem] {form.dirty || form.failure ? 'text-warning' : isActive ? 'text-success' : 'text-base-content/50'}">
+                                        {form.dirty || form.failure ? 'Changes not saved' : isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
                                     </span>
                                 </span>
                                 <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>

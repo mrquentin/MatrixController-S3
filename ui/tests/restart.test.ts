@@ -74,16 +74,43 @@ afterEach(() => {
 
 describe('hasRestarted', () => {
     it('goes by the uptime, in whole seconds', () => {
-        const since = 1_000_000;
+        const since = { at: 1_000_000 };
         // Up since 1 second before the request, and since 2 seconds after it
-        expect(hasRestarted(10, since + 9_999, since, false)).toBe(false);
-        expect(hasRestarted(10, since + 12_000, since, false)).toBe(true);
+        expect(hasRestarted(10, since.at + 9_999, since, false)).toBe(false);
+        expect(hasRestarted(10, since.at + 12_000, since, false)).toBe(true);
+    });
+
+    // Uptimes are cut to whole seconds, and every answer may take a while on its way
+    const uptimeAt = (time: number, bootedAt: number) => Math.floor((time - bootedAt) / 1000);
+
+    it('sees a restart right after the request by an earlier uptime', () => {
+        for (let into = 0; into < 1000; into += 90) for (const trip of [20, 1900]) for (const before of [3_000, 86_400_000]) {
+            const bootedAt = 1_000_000 + into;
+            const at = bootedAt + before + 5_000;
+            const since = { at, uptime: { seconds: uptimeAt(bootedAt + before, bootedAt), at: bootedAt + before } };
+            const again = at + 100;
+            for (const askedAt of [again + 8_000, again + 60_000]) {
+                expect(hasRestarted(uptimeAt(askedAt + trip, again), askedAt, since, false)).toBe(true);
+            }
+        }
+    });
+
+    it('is never fooled by an earlier uptime while the board runs on', () => {
+        for (let into = 0; into < 1000; into += 90) for (const trip of [0, 20, 1900]) for (const later of [2_000, 30_000, 86_400_000]) {
+            const bootedAt = 1_000_000 + into;
+            const seen = 1_007_000;
+            // The board's clock runs a little slow
+            const drift = later / 2e4;
+            const since = { at: seen + 1_000, uptime: { seconds: uptimeAt(seen, bootedAt), at: seen + trip } };
+            const askedAt = seen + trip + later;
+            expect(hasRestarted(uptimeAt(askedAt - drift, bootedAt), askedAt, since, true)).toBe(false);
+        }
     });
 
     it('goes by the board having been away without a usable uptime', () => {
         for (const uptime of [undefined, null, NaN, -1, '5']) {
-            expect(hasRestarted(uptime, 10_000, 0, false)).toBe(false);
-            expect(hasRestarted(uptime, 10_000, 0, true)).toBe(true);
+            expect(hasRestarted(uptime, 10_000, { at: 0 }, false)).toBe(false);
+            expect(hasRestarted(uptime, 10_000, { at: 0 }, true)).toBe(true);
         }
     });
 });
@@ -98,7 +125,7 @@ describe('RestartStore', () => {
     ])('waits for a restart $name', async ({ hold, uptime, latency }) => {
         const board = new Board(uptime);
         board.latency = latency;
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         board.restartIn(hold);
         await seconds(Math.min(hold + 7, 24));
         expect(restartStore.phase).toBe(hold > 20 ? 'held' : 'restarting');
@@ -113,7 +140,7 @@ describe('RestartStore', () => {
     it('says when the board is missing, and notices when it turns up by itself', async () => {
         const board = new Board(100);
         board.away = [Date.now() + 2000, Date.now() + 600_000];
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(50);
         expect(restartStore.phase).toBe('restarting');
         await seconds(40);
@@ -133,7 +160,7 @@ describe('RestartStore', () => {
     it('doesn\'t call the board missing when it isn\'t expected back', async () => {
         const board = new Board(100);
         board.away = [0, Infinity];
-        restartStore.expect({ title: 'WiFi forgotten', message: '' }, Date.now());
+        restartStore.expect({ title: 'WiFi forgotten', message: '' }, { at: Date.now() });
         await seconds(600);
         expect(restartStore.phase).toBe('restarting');
     });
@@ -141,7 +168,7 @@ describe('RestartStore', () => {
     it('gives the board several more tries after the device slept', async () => {
         const board = new Board(100);
         board.away = [Date.now(), Infinity];
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(55);
         expect(restartStore.phase).toBe('restarting');
 
@@ -157,7 +184,7 @@ describe('RestartStore', () => {
     it('isn\'t fooled by an answer from before the restart that the device slept on', async () => {
         const board = new Board(100);
         board.latency = 1000;
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         // While the answer is on its way
         await seconds(2.7);
         vi.setSystemTime(Date.now() + 3600_000);
@@ -171,7 +198,7 @@ describe('RestartStore', () => {
         board.away = [Date.now(), Infinity];
         const timeout = setTimeout;
         vi.stubGlobal('setTimeout', (callback: () => void, ms: number) => timeout(callback, Math.max(ms, 60_000)));
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(3 * 3600);
         expect(board.asked).toBeGreaterThan(50);
         expect(restartStore.phase).toBe('restarting');
@@ -180,7 +207,7 @@ describe('RestartStore', () => {
     it('survives losing the first answer', async () => {
         const board = new Board(100);
         board.away = [Date.now() + 1000, Date.now() + 3000];
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(12);
         // That was the connection, not a restart
         expect(restartStore.phase).toBe('held');
@@ -188,7 +215,7 @@ describe('RestartStore', () => {
 
     it('stops blocking a board that never restarts', async () => {
         new Board(100);
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(300);
         expect(restartStore.phase).toBe('held');
         await seconds(600);
@@ -196,12 +223,77 @@ describe('RestartStore', () => {
         expect(restartStore.pending).toBe(false);
     });
 
+    it('notices a restart right after the answer that told about it', async () => {
+        const board = new Board(100);
+        board.latency = 1900;
+        firmwareStore.seen('v1.0.0', 100);
+        await seconds(5);
+        // The answer took 10 seconds, so the board is back by now
+        const asked = { at: Date.now(), uptime: firmwareStore.uptime };
+        board.restartIn(0.1);
+        await seconds(10);
+        firmwareStore.seen('v1.0.0', 1);
+        restartStore.expect(NOTICE, asked);
+        expect(await untilBack(30)).toBeLessThanOrEqual(5);
+        expect(restartStore.returns).toBe(1);
+    });
+
+    it('waits 2 seconds for an answer while the board is away', async () => {
+        const waited: number[] = [];
+        vi.stubGlobal('fetch', (_url: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+            const from = Date.now();
+            signal!.addEventListener('abort', () => { waited.push(Date.now() - from); reject(signal!.reason); });
+        }));
+        restartStore.expect(NOTICE, { at: Date.now() });
+        await seconds(9);
+        expect(waited).toEqual([2000, 2000]);
+    });
+
+    describe('after the answer got lost', () => {
+        const failure = { title: "Couldn't join Attic", message: 'Why' };
+
+        it('says so once the board turns out to run on', async () => {
+            new Board(100);
+            restartStore.expect({ ...NOTICE, failure }, { at: Date.now() });
+            await seconds(3);
+            expect(restartStore.phase).toBe('restarting');
+            await seconds(5);
+            expect(restartStore.phase).toBe('unchanged');
+            expect(restartStore.pending).toBe(false);
+        });
+
+        it('follows a restart like any other', async () => {
+            const board = new Board(100);
+            restartStore.expect({ ...NOTICE, failure }, { at: Date.now() });
+            board.restartIn(2);
+            await seconds(9);
+            expect(restartStore.phase).toBe('restarting');
+            expect(await untilBack(20)).toBeLessThanOrEqual(5);
+            expect(restartStore.returns).toBe(1);
+        });
+    });
+
+    it('waits for the restart that was asked for last', async () => {
+        const board = new Board(100);
+        restartStore.expect(NOTICE, { at: Date.now() });
+        board.restartIn(2);
+        await seconds(9.9);
+        // Up again, but it hasn't been asked since. Another restart now is one after this start
+        restartStore.expect(NOTICE, { at: Date.now() });
+        await seconds(8);
+        expect(restartStore.notice).not.toBeNull();
+        expect(restartStore.returns).toBe(0);
+        board.restartIn(0);
+        await untilBack();
+        expect(restartStore.returns).toBe(1);
+    });
+
     it('asks in a single loop, however often a restart is asked for', async () => {
         const board = new Board(100);
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(5);
-        restartStore.expect(NOTICE, Date.now());
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
+        restartStore.expect(NOTICE, { at: Date.now() });
         board.asked = 0;
         await seconds(21);
         expect(board.asked).toBeLessThanOrEqual(10);
@@ -217,7 +309,7 @@ describe('RestartStore', () => {
     it('takes a new version as proof of the restart, and reloads the page', async () => {
         const board = new Board(100);
         board.usesUptime = false;
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         board.version = 'v1.1.0';
         await seconds(3);
         expect(reload).toHaveBeenCalledOnce();
@@ -230,7 +322,7 @@ describe('RestartStore', () => {
         const board = new Board(100);
         // So only the version tells, and it wasn't seen to be away
         board.usesUptime = false;
-        restartStore.expect(NOTICE, Date.now());
+        restartStore.expect(NOTICE, { at: Date.now() });
         await seconds(3);
         expect(restartStore.notice).not.toBeNull();
         board.version = 'v1.1.0';
@@ -258,13 +350,20 @@ describe('FirmwareStore', () => {
         expect(firmwareStore.changed).toBe(true);
         expect(reload).not.toHaveBeenCalled();
 
-        firmwareStore.reload();
-        firmwareStore.reload();
-        expect(reload).toHaveBeenCalledOnce();
+        // Until they're gone
         edited = false;
         firmwareStore.seen('v1.1.0');
         expect(reload).toHaveBeenCalledOnce();
         clean();
+        stop();
+    });
+
+    it('reloads once when the user asks for it', () => {
+        const stop = trackEdits(() => true);
+        firmwareStore.seen('v1.1.0');
+        firmwareStore.reload();
+        firmwareStore.reload();
+        expect(reload).toHaveBeenCalledOnce();
         stop();
     });
 

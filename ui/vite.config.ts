@@ -46,6 +46,8 @@ export default defineConfig({
       gzipForFirmware()
   ],
   resolve: {
+    // The component tests need the browser's Svelte, vitest picks the server's
+    ...(process.env.VITEST ? { conditions: ['browser'] } : {}),
     alias: {
       '$lib': path.resolve(import.meta.dirname, './src/lib')
     }

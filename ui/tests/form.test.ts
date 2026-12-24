@@ -16,10 +16,6 @@ function open(): SettingsForm<Settings> {
     return form;
 }
 
-function dirty(form: SettingsForm<Settings>): boolean {
-    return JSON.stringify(form.values) !== JSON.stringify(form.board);
-}
-
 // Saves brightness 100. The page passes on what the board answers (reread) before the save knows about it,
 // as App.svelte does; during runs while the change is under way
 async function saveBrightness(form: SettingsForm<Settings>, change: ApiResponse<any>, reread: ApiResponse<Settings>,
@@ -29,7 +25,8 @@ async function saveBrightness(form: SettingsForm<Settings>, change: ApiResponse<
         during();
         return change;
     }, async (_change, applied) => {
-        form.sync(reread.data ?? applied);
+        const board = reread.data ?? applied;
+        if (board) form.sync(board);
         return reread;
     });
 }
@@ -52,7 +49,7 @@ describe('editing a setting back while it\'s being saved', () => {
         // Reading the board again later changes nothing
         form.sync(withBrightness(board));
         expect(form.values!.display.brightness).toBe(40);
-        expect(dirty(form)).toBe(board !== 40);
+        expect(form.dirty).toBe(board !== 40);
     });
 });
 
@@ -62,7 +59,7 @@ describe('SettingsForm', () => {
             const form = open();
             expect(await saveBrightness(form, change, reread)).toBe(change.error === null);
             expect(form.failure?.title).toBe(change.error === null ? undefined : "Settings weren't saved");
-            expect(dirty(form)).toBe(false);
+            expect(form.dirty).toBe(false);
             form.revert();
             expect(form.values).toEqual(withBrightness(100));
         }
@@ -97,8 +94,45 @@ describe('SettingsForm', () => {
     it('is clean when only the answer got lost', async () => {
         const form = open();
         await saveBrightness(form, failed(), ok(withBrightness(100)));
-        expect(dirty(form)).toBe(false);
+        expect(form.dirty).toBe(false);
         expect(form.failure!.title).toBe('Settings may not be saved');
+    });
+
+    it('ignores values that were asked for before it saved', async () => {
+        const form = open();
+        const askedAt = Date.now() - 1;
+        await saveBrightness(form, saved, ok(withBrightness(100)));
+        form.sync(old, askedAt);
+        expect(form.values).toEqual(withBrightness(100));
+    });
+
+    it('says that a restart lost a change the board couldn\'t save', async () => {
+        const form = open();
+        await saveBrightness(form, failed(500), ok(withBrightness(100)));
+        expect(form.retry).toBe(true);
+        form.restarted();
+        form.sync(old);
+        expect(form.failure?.title).toBe('Your last change was lost');
+        expect(form.values).toEqual(old);
+        expect(form.dirty || form.retry).toBe(false);
+        form.restarted();
+        expect(form.failure).toBeNull();
+    });
+
+    it('drops other failures after a restart, and keeps what was typed', async () => {
+        for (const change of [failed(400), failed()]) {
+            const form = open();
+            await saveBrightness(form, change, ok(old));
+            form.restarted();
+            expect(form.failure).toBeNull();
+            expect(form.values).toEqual(withBrightness(100));
+        }
+        // Saved in the end, so nothing is lost
+        const form = open();
+        await saveBrightness(form, failed(500), ok(withBrightness(100)));
+        await saveBrightness(form, saved, ok(withBrightness(100)));
+        form.restarted();
+        expect(form.failure).toBeNull();
     });
 
     it('follows the board except for edits', () => {
@@ -113,7 +147,7 @@ describe('SettingsForm', () => {
         const second = open();
         await saveBrightness(first, saved, ok(withBrightness(100)));
         second.sync(first.board!);
-        expect(dirty(second)).toBe(false);
+        expect(second.dirty).toBe(false);
         expect(second.values).toEqual(withBrightness(100));
     });
 });

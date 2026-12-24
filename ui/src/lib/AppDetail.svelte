@@ -2,12 +2,10 @@
     import type {AppConfig, AppField, AppInfo, AppsState} from "$lib/interfaces";
     import {apiRequest} from "$lib/api";
     import type {Failure} from "$lib/failures";
-    import {SettingsForm} from "$lib/services/form.svelte";
-    import {trackEdits} from "$lib/services/firmware.svelte";
+    import {appForm} from "$lib/services/form.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
     import {byteLength} from "$lib/format";
-    import {onMount} from "svelte";
     import Alert from "$lib/Alert.svelte";
     import PageHeader from "$lib/PageHeader.svelte";
     import SegmentedControl from "$lib/SegmentedControl.svelte";
@@ -16,27 +14,19 @@
     import BackButton from "$lib/BackButton.svelte";
 
     // Form generated from the app's schema, so new firmware apps need no UI code
-    let { app, active, failure, onActivate, onBack, onSaved }: {
+    let { app, active, failure, onRetry, onActivate, onBack }: {
         app: AppInfo,
         active: boolean,
-        // Why showing the app on the panel failed
+        // Why showing the app on the panel or loading the apps failed
         failure: Failure | null,
+        onRetry?: () => void,
         onActivate: () => void,
-        onBack: () => void,
-        onSaved: (id: string, config: AppConfig) => void
+        onBack: () => void
     } = $props();
 
-    const form = new SettingsForm<AppConfig>();
     // svelte-ignore state_referenced_locally
-    form.sync(app.config);
-    // Also when a save finishes that was started before this page was left and opened again
-    $effect(() => form.sync(app.config));
+    const form = appForm(app.id);
     let values = $derived(form.values!);
-
-    // The board writes colors as "#FF8800" while the picker reports "#ff8800"
-    function same(field: AppField, a: unknown, b: unknown): boolean {
-        return field.type === 'color' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b;
-    }
 
     // Longer texts (a scrolling message) get a box that grows instead of a single line
     const MULTILINE_ABOVE = 64;
@@ -53,8 +43,6 @@
         return null;
     }
 
-    let dirty = $derived(app.schema.some(f => !same(f, values[f.key], form.board?.[f.key])));
-    onMount(() => trackEdits(() => dirty));
     let errors = $derived(app.schema.map(fieldError).filter(e => e !== null));
 
     function step(field: AppField & { type: 'number' }, delta: number) {
@@ -62,10 +50,10 @@
         values[field.key] = Math.min(field.max, Math.max(field.min, Math.round(current) + delta));
     }
 
-    async function save(): Promise<boolean> {
+    function save(): Promise<boolean> {
         // This page may be closed by the time the board answers
         const id = app.id;
-        const saved = await busyStore.run(() => form.save(
+        return busyStore.run(() => form.save(
             config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config }),
             async change => {
                 // What the app applied: it corrects out-of-range values
@@ -73,8 +61,6 @@
                 const apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
                 return { ...apps, data: apps.data?.apps.find(a => a.id === id)?.config ?? null };
             }));
-        onSaved(id, form.board!);
-        return saved;
     }
 </script>
 
@@ -84,7 +70,7 @@
 
 <div class="grid gap-8">
 
-    {#if failure}<Alert {...failure}/>{/if}
+    {#if failure}<Alert {...failure} onAction={onRetry}/>{/if}
 
     <div class="grouped">
         {#if active}
@@ -152,7 +138,9 @@
                         <label class="grouped-row cursor-pointer">
                             <span>{field.label}</span>
                             <span class="ml-auto font-mono text-[0.8125rem] uppercase text-base-content/55">{values[field.key]}</span>
-                            <input type="color" bind:value={values[field.key]} class="swatch"/>
+                            <!-- The board writes "#FF8800" while the picker reports "#ff8800", which would count as an edit -->
+                            <input type="color" class="swatch"
+                                   bind:value={() => values[field.key], value => values[field.key] = String(value).toUpperCase()}/>
                         </label>
                     {:else if field.type === 'select'}
                         {#if field.options.length <= 3}
@@ -184,7 +172,7 @@
             {/each}
         </section>
 
-        <SaveBar {dirty} valid={errors.length === 0} failure={form.failure} onSave={save} onRevert={() => form.revert()}/>
+        <SaveBar {form} valid={errors.length === 0} onSave={save}/>
     {:else}
         <p class="section-footer -mt-6">This app has no settings.</p>
     {/if}

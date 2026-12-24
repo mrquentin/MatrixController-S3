@@ -1,12 +1,13 @@
 <script lang="ts">
     import {apiRequest, type ApiResponse} from "$lib/api";
     import {requestFailure, type Failure} from "$lib/failures";
+    import {inOrder} from "$lib/order";
     import type {ConfigState, OrientationMode, SystemConfig, UpdateStatus, WifiState} from "$lib/interfaces";
     import Alert from "$lib/Alert.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
-    import {firmwareStore, trackEdits} from "$lib/services/firmware.svelte";
-    import {SettingsForm} from "$lib/services/form.svelte";
-    import {restartStore, type RestartNotice} from "$lib/services/restart.svelte";
+    import {firmwareStore} from "$lib/services/firmware.svelte";
+    import {settingsForm as form} from "$lib/services/form.svelte";
+    import {restartStore, type Moment} from "$lib/services/restart.svelte";
     import {themeStore, type ThemeMode} from "$lib/services/theme.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS, TIMEZONES} from "$lib/config";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -17,7 +18,6 @@
     import WifiPage from "$lib/WifiPage.svelte";
     import OptionsPage from "$lib/OptionsPage.svelte";
     import FirmwarePage from "$lib/FirmwarePage.svelte";
-    import {onMount} from "svelte";
     import {push} from "$lib/motion";
     import {splitLabel} from "$lib/format";
 
@@ -41,8 +41,11 @@
     let confirmRestart = $state(false);
     let actionFailure = $state<Failure | null>(null);
 
+    const wifiLoads = inOrder();
+
     async function loadWifi() {
-        const response = await apiRequest<WifiState>(ENDPOINTS.WIFI);
+        const response = await wifiLoads(apiRequest<WifiState>(ENDPOINTS.WIFI));
+        if (!response) return;
         if (response.data) wifi = response.data;
         wifiFailure = requestFailure(response, "Couldn't load the WiFi settings");
     }
@@ -50,14 +53,16 @@
     let updateStatus = $state<UpdateStatus | null>(null);
     let updateFailure = $state<Failure | null>(null);
     // When updateStatus was asked for
-    let updateAskedAt = 0;
+    let updateAsked: Moment = { at: 0 };
+    const updateLoads = inOrder();
 
     async function loadUpdate() {
-        const askedAt = Date.now();
-        const response = await apiRequest<UpdateStatus>(ENDPOINTS.UPDATE);
+        const asked = { at: Date.now(), uptime: firmwareStore.uptime };
+        const response = await updateLoads(apiRequest<UpdateStatus>(ENDPOINTS.UPDATE));
+        if (!response) return;
         if (response.data) {
             updateStatus = response.data;
-            updateAskedAt = askedAt;
+            updateAsked = asked;
             firmwareStore.seen(response.data.version);
         }
         updateFailure = requestFailure(response, "Couldn't load the firmware details");
@@ -80,36 +85,47 @@
         window.scrollTo({ top: 0 });
     }
 
-    // Asks the controller for something that ends in a restart
-    async function restartWith(url: string, body: object | undefined, notice: RestartNotice): Promise<boolean> {
+    // Asks the controller for something that ends in a restart. next: what to do meanwhile, failed: the title if
+    // it refuses. address: see RestartNotice. Returns whether the controller took it, null if its answer got lost
+    async function restartWith(url: string, body: object | undefined, title: string, next: string, failed: string,
+                               address?: string): Promise<boolean | null> {
         actionFailure = null;
-        const askedAt = Date.now();
-        const response = await busyStore.run(() => apiRequest<null>(url, "POST", body));
-        if (response.error) actionFailure = requestFailure(response, "The controller didn't restart");
-        else restartStore.expect(notice, askedAt);
-        // Both show at the top, the buttons are at the bottom. Joining a network shows the error on its own page
+        // The outcome shows at the top, the buttons are at the bottom. The WiFi page sees to that itself
         if (subpage !== 'wifi') window.scrollTo({ top: 0 });
-        return !response.error;
+        const asked = { at: Date.now() };
+        const response = await busyStore.run(() => apiRequest<null>(url, "POST", body));
+        if (response.error === null) {
+            restartStore.expect({ title, message: `The controller is restarting. ${next}`, address }, asked);
+            return true;
+        }
+        const failure = { title: failed, message: response.error };
+        if (response.status) {
+            actionFailure = failure;
+            return false;
+        }
+        restartStore.expect({
+            title: 'The controller may be restarting',
+            message: `Its answer didn't arrive. ${next}`,
+            address,
+            failure
+        }, asked);
+        return null;
     }
 
-    async function joinWifi(ssid: string, password: string) {
-        if (await restartWith(ENDPOINTS.WIFI, { ssid, password }, {
-            title: `Joining ${ssid}`,
-            message: `The controller is restarting. If it ends up on another network or address, reopen this page at ${address}. If it can't join, the panel shows its setup network instead.`,
-            address
-        })) show(null);
+    function joinWifi(ssid: string, password: string) {
+        return restartWith(ENDPOINTS.WIFI, { ssid, password }, `Joining ${ssid}`,
+            `If it ends up on another network or address, reopen this page at ${address}. If it can't join, the panel shows its setup network instead.`,
+            `Couldn't join ${ssid}`, address);
     }
 
     function forgetWifi() {
-        restartWith(ENDPOINTS.WIFI_FORGET, undefined, {
-            title: 'WiFi forgotten',
-            message: 'The controller is restarting in setup mode. Join the network shown on the panel to set up WiFi again.'
-        });
+        restartWith(ENDPOINTS.WIFI_FORGET, undefined, 'WiFi forgotten',
+            'Once it is in setup mode, join the network shown on the panel to set up WiFi again.',
+            "Couldn't forget the network");
     }
 
     // The board restarts by itself once an update is in. since: when this page started to upload it
-    function updateInstalled(version: string | null, since = updateAskedAt) {
-        show(null);
+    function updateInstalled(version: string | null, since: Moment = updateAsked) {
         restartStore.expect({
             title: version ? `Installing ${version}` : 'Update installed',
             message: 'The controller is restarting into the new firmware. This page picks it up again once it is back.',
@@ -118,22 +134,13 @@
     }
 
     function restart() {
-        restartWith(ENDPOINTS.RESTART, undefined, {
-            title: 'Restarting',
-            message: 'This page picks the controller up again once it is back.',
-            address
-        });
+        restartWith(ENDPOINTS.RESTART, undefined, 'Restarting', 'This page picks it up again once it is back.',
+            "The controller didn't restart", address);
     }
 
     let limits = $derived(config?.limits);
 
-    const form = new SettingsForm<SystemConfig>();
-    // svelte-ignore state_referenced_locally
-    form.sync(config?.config);
-    $effect(() => form.sync(config?.config));
     let modifiedConfig = $derived(form.values);
-    let dirty = $derived(JSON.stringify(form.values) !== JSON.stringify(form.board));
-    onMount(() => trackEdits(() => dirty));
 
     let brightnessPercent = $derived(modifiedConfig && limits
         ? Math.round(modifiedConfig.display.brightness / limits.maxBrightness * 100) : 0);
@@ -186,7 +193,7 @@
 
         {#if actionFailure}
             <div class="mb-6"><Alert {...actionFailure}/></div>
-        {:else if loadFailure && !restartStore.pending && restartStore.phase !== 'missing'}
+        {:else if loadFailure && !restartStore.away}
             <div class="mb-6"><Alert {...loadFailure} onAction={loadAll}/></div>
         {/if}
 
@@ -241,7 +248,7 @@
                 </div>
             </section>
 
-            <SaveBar {dirty} failure={form.failure} onSave={save} onRevert={() => form.revert()}/>
+            <SaveBar {form} onSave={save}/>
             {/if}
 
             <section>

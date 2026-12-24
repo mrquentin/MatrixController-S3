@@ -5,6 +5,7 @@
     import {formatBytes} from "$lib/format";
     import {trackEdits} from "$lib/services/firmware.svelte";
     import {onMount} from "svelte";
+    import {restartStore, type Moment} from "$lib/services/restart.svelte";
     import type {Failure} from "$lib/failures";
     import type {UpdateStatus} from "$lib/interfaces";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -22,7 +23,7 @@
         reload: () => Promise<void>,
         onBack: () => void,
         // since: when the upload started, if this page did it
-        onInstalled: (version: string | null, since?: number) => void
+        onInstalled: (version: string | null, since?: Moment) => void
     } = $props();
 
     // Update password: a first one, or a new one replacing it
@@ -42,6 +43,7 @@
     let confirmUpload = $state(false);
     let confirmRelease = $state(false);
     let installError = $state<string | null>(null);
+    let checkError = $state<string | null>(null);
     // 0-1 while this page is uploading a file
     let uploadProgress = $state<number | null>(null);
 
@@ -67,13 +69,19 @@
         return () => clearInterval(timer);
     });
 
-    // Release installs and PlatformIO uploads finish on the board, this page just sees the result
-    let reportedInstall = false;
+    let open = true;
+    onMount(() => () => open = false);
+
+    // Release installs and PlatformIO uploads finish on the board, this page just sees the result. It only
+    // closes over an update that finished since it opened: the state may still be from before that
+    let lastState: UpdateStatus['state'] | undefined;
     $effect(() => {
-        if (status?.state === 'installed' && uploadProgress === null && !reportedInstall) {
-            reportedInstall = true;
-            onInstalled(status.source === 'release' ? status.release?.latest ?? null : null);
-        }
+        if (!status || uploadProgress !== null) return;
+        const before = lastState;
+        lastState = status.state;
+        if (status.state !== 'installed' || before === 'installed') return;
+        onInstalled(status.source === 'release' ? status.release?.latest ?? null : null);
+        if (before) onBack();
     });
 
     function formatAgo(seconds: number): string {
@@ -92,17 +100,18 @@
     async function savePassword() {
         passwordError = null;
         passwordSaved = false;
-        const response = await busyStore.run(() => apiRequest<null>(ENDPOINTS.UPDATE_PASSWORD, "POST",
-            { current: currentPassword, password: newPassword }));
+        // The fields can be edited while this is under way
+        const sent = { current: currentPassword, password: newPassword };
+        const response = await busyStore.run(() => apiRequest<null>(ENDPOINTS.UPDATE_PASSWORD, "POST", sent));
         if (response.error) {
             passwordError = response.error;
             return;
         }
         // The new password is the one to install with from now on
-        password = newPassword;
-        currentPassword = '';
-        newPassword = '';
-        changingPassword = false;
+        password = sent.password;
+        if (currentPassword === sent.current) currentPassword = '';
+        if (newPassword === sent.password) newPassword = '';
+        changingPassword = !!(currentPassword || newPassword);
         passwordSaved = true;
         await reload();
     }
@@ -138,7 +147,7 @@
         if (!await busyStore.run(verifyPassword)) return;
 
         uploadProgress = 0;
-        const since = Date.now();
+        const since = { at: Date.now() };
         const error = await busyStore.run(() => send(file!));
         uploadProgress = null;
         if (error) {
@@ -146,8 +155,9 @@
             await reload();
             return;
         }
-        reportedInstall = true;
+        lastState = 'installed';
         onInstalled(null, since);
+        if (open) onBack();
     }
 
     // Opening the page looks for a new release, unless the board checked a moment ago
@@ -162,9 +172,9 @@
     });
 
     async function checkRelease() {
-        installError = null;
+        checkError = null;
         const response = await busyStore.run(() => apiRequest<null>(ENDPOINTS.RELEASE_CHECK, "POST"));
-        if (response.error) installError = response.error;
+        checkError = response.error;
         await reload();
     }
 
@@ -187,7 +197,7 @@
 <PageHeader title="Firmware" subtitle={status ? `Version ${status.version}` : undefined}/>
 
 <!-- The board may be too busy to answer during an upload, which tells by itself if it fails -->
-{#if failure && uploadProgress === null}
+{#if failure && uploadProgress === null && !restartStore.away}
     <div class="mb-6"><Alert {...failure} onAction={() => busyStore.run(reload)}/></div>
 {:else if !status}
     <p class="text-base-content/55">Loading...</p>
@@ -265,7 +275,7 @@
             </div>
         {/if}
         {#if passwordError}
-            <p class="section-footer text-error!">{passwordError}</p>
+            <p role="alert" class="section-footer text-error!">{passwordError}</p>
         {:else if !status.passwordSet}
             <p class="section-footer">Updates are refused until a password is set. Anyone on your network who knows it can replace the firmware.</p>
         {:else}
@@ -309,8 +319,8 @@
                     </button>
                 {/if}
             </div>
-            {#if release.error}
-                <p class="section-footer text-error!">{release.error}</p>
+            {#if checkError || release.error}
+                <p role="alert" class="section-footer text-error!">{checkError ? `Couldn't check for updates: ${checkError}` : release.error}</p>
             {:else if release.updateAvailable && !status.passwordSet}
                 <p class="section-footer">{release.latest} is available. Set an update password above to install it.</p>
             {:else if release.updateAvailable}

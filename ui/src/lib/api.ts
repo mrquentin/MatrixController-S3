@@ -40,6 +40,8 @@ export async function apiRequest<T>(
             method,
             headers: { 'Content-Type': 'application/json', ...headers },
             signal: controller.signal,
+            // Chromium would otherwise hold a request back while an earlier one for the same URL hangs
+            cache: 'no-store',
         }
 
         if (body) options.body = JSON.stringify(body);
@@ -53,6 +55,8 @@ export async function apiRequest<T>(
         const data = await response.json();
         return {data, error: null};
     } catch (err) {
+        // The board made the change, only its answer can't be read
+        if (method === 'POST' && status !== undefined && status < 300) return {data: null, error: null};
         return {
             data: null,
             error: timedOut ? `The controller didn't answer within ${timeoutMs / 1000} seconds`

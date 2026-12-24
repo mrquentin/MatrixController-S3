@@ -5,6 +5,7 @@
     import {byteLength} from "$lib/format";
     import type {Failure} from "$lib/failures";
     import {trackEdits} from "$lib/services/firmware.svelte";
+    import {restartStore} from "$lib/services/restart.svelte";
     import {onMount} from "svelte";
     import type {WifiNetwork} from "$lib/interfaces";
     import Alert from "$lib/Alert.svelte";
@@ -21,7 +22,8 @@
         // Why joining failed
         failure: Failure | null,
         onBack: () => void,
-        onJoin: (ssid: string, password: string) => void
+        // Whether the board took it, null if its answer got lost
+        onJoin: (ssid: string, password: string) => Promise<boolean | null>
     } = $props();
 
     let passwordInput = $state<HTMLInputElement>();
@@ -34,6 +36,18 @@
 
     onMount(() => trackEdits(() => ssid !== '' || password !== ''));
 
+    let open = true;
+    onMount(() => () => open = false);
+
+    async function join() {
+        const joined = await onJoin(ssid, password);
+        // Another page may be open by now
+        if (!open) return;
+        if (joined) onBack();
+        // The notice about a lost answer is at the top
+        else if (joined === null) window.scrollTo({ top: 0 });
+    }
+
     // Same limits as WifiStore::isValid on the board
     let ssidValid = $derived(byteLength(ssid) >= 1 && byteLength(ssid) <= 32);
     let passwordValid = $derived(password.length === 0 || (byteLength(password) >= 8 && byteLength(password) <= 63));
@@ -45,7 +59,8 @@
         const scan = async () => {
             const response = await apiRequest<WifiNetwork[]>(ENDPOINTS.WIFI_SCAN);
             if (stopped) return;
-            scanError = response.error;
+            // While the board restarts, the notice about that explains it
+            scanError = restartStore.pending ? null : response.error;
             if (response.data?.length) networks = response.data;
             // Keep the list fresh while the page stays open
             timer = setTimeout(scan, response.data?.length ? 10000 : 2000);
@@ -92,10 +107,11 @@
                         </span>
                     </button>
                 {/each}
-            {:else if scanError}
-                <div class="grouped-row text-error">Couldn't scan: {scanError}</div>
-            {:else}
+            {:else if !scanError}
                 <div class="grouped-row text-base-content/55">Looking for networks...</div>
+            {/if}
+            {#if scanError}
+                <div role="alert" class="grouped-row text-error">Couldn't scan: {scanError}</div>
             {/if}
         </div>
     </section>
@@ -128,7 +144,7 @@
     {#if failure}<Alert {...failure}/>{/if}
 
     <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none disabled:bg-base-content/10 disabled:text-base-content/35"
-            disabled={!ssidValid || !passwordValid || busyStore.active} onclick={() => confirming = true}>
+            disabled={!ssidValid || !passwordValid || busyStore.active || restartStore.pending} onclick={() => confirming = true}>
         Join network
     </button>
 
@@ -136,4 +152,4 @@
 
 <ConfirmDialog bind:open={confirming} title="Join {ssid}?"
                message="The controller restarts to join this network. If it gets a new address there, reopen this page at {address}."
-               confirmLabel="Restart" onConfirm={() => onJoin(ssid, password)}/>
+               confirmLabel="Restart" onConfirm={join}/>

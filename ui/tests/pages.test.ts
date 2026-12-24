@@ -1,0 +1,572 @@
+// @vitest-environment happy-dom
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import type {UpdateStatus} from '../src/lib/interfaces';
+
+const UNSAVED = "Applied, but couldn't be saved: it's lost at the next restart";
+const APPS = '/api/apps', CONFIG = '/api/system/config', STATUS = '/api/system/status', WIFI = '/api/system/wifi', UPDATE = '/api/system/update';
+
+// What the board answers and when: each entry is for one request, further ones are answered normally at once
+interface Answer { after?: number, status?: number, lost?: boolean }
+let answers: Record<string, Answer[]>;
+let board: ReturnType<typeof createBoard>;
+let sent: { request: string, body: any }[];
+let uploads: { finish: () => void }[];
+let reload: ReturnType<typeof vi.fn>;
+let restartStore: typeof import('../src/lib/services/restart.svelte')['restartStore'];
+let close: () => void;
+
+function createBoard() {
+    return {
+        version: 'v1.0.0',
+        bootedAt: Date.now() - 100_000,
+        active: 'clock',
+        text: { text: 'Hello', color: '#FF8800' },
+        brightness: 40,
+        network: 'Home',
+        update: {} as Partial<UpdateStatus>,
+    };
+}
+
+function read(path: string): unknown {
+    switch (path) {
+        case APPS: return {
+            active: board.active,
+            apps: [
+                { id: 'clock', name: 'Clock', schema: [], config: {} },
+                { id: 'text', name: 'Text', config: { ...board.text }, schema: [
+                    { key: 'text', label: 'Text', type: 'text', maxLength: 32 },
+                    { key: 'color', label: 'Color', type: 'color' },
+                ] },
+                { id: 'weather', name: 'Weather', schema: [], config: {} },
+            ],
+        };
+        case CONFIG: return {
+            config: { debug: false, timezone: 'UTC0', display: { brightness: board.brightness, doubleBuffer: false, orientation: 'auto' } },
+            limits: { panelWidth: 128, panelHeight: 64, maxBrightness: 200 },
+        };
+        case STATUS: return {
+            firmwareVersion: board.version, uptimeSeconds: Math.floor((Date.now() - board.bootedAt) / 1000), resetReason: 'SOFTWARE', wifiMDNSName: 'matrix', psramSize: 1, psramFree: 1, storage: 'ok',
+        };
+        case WIFI: return { ssid: board.network, hostname: 'matrix.local' };
+        case WIFI + '/scan': return [];
+        case UPDATE: return {
+            version: board.version, slot: 'ota_0', state: 'idle', source: null, written: 0, size: 0, maxSize: 3_000_000, passwordSet: true,
+            passwordMinLength: 8, passwordMaxLength: 64, networkUpload: { listening: false, port: 3232, restartNeeded: false },
+            release: { repo: 'a/b', checkIntervalHours: 24, busy: false, job: 'check', checkedSecondsAgo: 60 }, ...board.update,
+        };
+        default: return { result: 'success' };
+    }
+}
+
+async function answer(path: string, options: RequestInit): Promise<Response> {
+    const request = `${options.method} ${path}`;
+    const body = options.body && JSON.parse(String(options.body));
+    sent.push({ request, body });
+    const { after = 0, status = 200, lost = false } = answers[request]?.shift() ?? {};
+    if (options.method === 'POST' && (status === 200 || status === 500)) {
+        if (path === '/api/apps/active') board.active = body.id;
+        if (path === '/api/apps/config') board.text = body.config;
+        if (path === CONFIG) board.brightness = body.display.brightness;
+    }
+    // As the board was when it was asked
+    const data = path === '/api/apps/config' ? { config: body.config } : read(path);
+    await new Promise<void>((resolve, reject) => {
+        setTimeout(() => lost ? reject(new TypeError('Failed to fetch')) : resolve(), after);
+        options.signal!.addEventListener('abort', () => reject(options.signal!.reason));
+    });
+    return new Response(JSON.stringify(status === 200 ? data : { details: status === 500 ? UNSAVED : `Error ${status}` }), { status });
+}
+
+const pass = (ms = 50) => vi.advanceTimersByTimeAsync(ms);
+const page = () => document.querySelector('main')!.textContent!.replace(/\s+/g, ' ');
+const alerts = () => [...document.querySelectorAll('main [role=alert]')].map(alert => alert.textContent!.trim());
+
+function find<T extends HTMLElement>(selector: string, text = ''): T {
+    const found = [...document.querySelectorAll<T>(selector)].find(element => element.textContent!.includes(text));
+    if (!found) throw new Error(`No ${selector} with "${text}" in: ${page()}`);
+    return found;
+}
+
+async function click(text: string, selector = 'main button') {
+    find(selector, text).click();
+    await pass();
+}
+
+async function type(selector: string, value: string) {
+    const input = find<HTMLInputElement>(selector);
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await pass(0);
+}
+
+const value = (selector: string) => find<HTMLInputElement>(selector).value;
+const tab = (name: string) => click(name, 'nav button');
+const confirm = (label: string) => click(label, 'dialog[open] button');
+const TEXT = 'main input[type=text]';
+const NETWORK = 'input[placeholder^="Pick one"]';
+
+async function openText() {
+    await click('Text', 'main li button');
+}
+
+async function openWifi(network: string) {
+    await click('Change network');
+    await type(NETWORK, network);
+}
+
+async function join() {
+    await click('Join network');
+    await confirm('Restart');
+}
+
+// The board is back from a restart
+async function restarted() {
+    restartStore.returns++;
+    await pass();
+}
+
+beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    answers = {};
+    board = createBoard();
+    sent = [];
+    uploads = [];
+    reload = vi.fn();
+    vi.stubGlobal('fetch', answer);
+    vi.stubGlobal('location', { reload });
+    vi.stubGlobal('scrollTo', () => {});
+    vi.stubGlobal('WebSocket', class { constructor() { setTimeout(() => (this as any).onopen(), 0); } });
+    vi.stubGlobal('XMLHttpRequest', class {
+        upload = {};
+        status = 200;
+        open() {}
+        setRequestHeader() {}
+        send() { uploads.push({ finish: () => (this as any).onload() }); }
+    });
+    // Without animations. The DOM's own ones reject when they're cancelled
+    vi.spyOn(Element.prototype, 'animate').mockImplementation(() => ({ cancel() {} }) as Animation);
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+
+    const { mount, unmount } = await import('svelte');
+    const { default: App } = await import('../src/App.svelte');
+    ({ restartStore } = await import('../src/lib/services/restart.svelte'));
+    const app = mount(App, { target: document.body });
+    close = () => unmount(app);
+    await pass();
+});
+
+afterEach(() => {
+    restartStore.notice = null;
+    close();
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+describe('leaving a form', () => {
+    it('shows what was saved when it\'s opened again meanwhile', async () => {
+        answers['POST /api/apps/config'] = [{ after: 1000 }];
+        await openText();
+        await type(TEXT, 'New');
+        await click('Save changes');
+        await click('Apps');
+        await openText();
+        await pass(1000);
+        expect(value(TEXT)).toBe('New');
+        expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(true);
+    });
+
+    it('takes the board\'s new values when it\'s opened again', async () => {
+        await openText();
+        await click('Apps');
+        board.text.text = 'From elsewhere';
+        await restarted();
+        await openText();
+        expect(value(TEXT)).toBe('From elsewhere');
+        expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(true);
+    });
+
+    it.each([400, 500])('keeps the text and the failure of a save that ends on another tab with %i', async status => {
+        answers['POST /api/apps/config'] = [{ after: 1000, status }];
+        await openText();
+        await type(TEXT, 'New');
+        await click('Save changes');
+        await tab('Status');
+        await pass(1000);
+        await tab('Apps');
+        expect(find('main li', 'Text').textContent).toContain('Changes not saved');
+        await openText();
+        expect(value(TEXT)).toBe('New');
+        expect(alerts()).toEqual([expect.stringContaining("Settings weren't saved")]);
+        expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(false);
+    });
+
+    it('keeps edits in Settings, also from a reload into new firmware', async () => {
+        await tab('Settings');
+        await type('input[type=range]', '100');
+        await tab('Status');
+        board.version = 'v1.1.0';
+        await click('Refresh');
+        expect(reload).not.toHaveBeenCalled();
+        expect(page()).toContain('The controller has new firmware');
+        await tab('Settings');
+        expect(value('input[type=range]')).toBe('100');
+
+        await click('Revert');
+        await tab('Status');
+        expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('doesn\'t take a picked color for an edit when only its case differs', async () => {
+        await openText();
+        await type('input[type=color]', '#ff8800');
+        expect(find('button', 'Revert').ariaHidden ?? find('button', 'Revert').getAttribute('aria-hidden')).toBe('true');
+        await type('input[type=color]', '#00ff00');
+        await click('Save changes');
+        expect(board.text.color).toBe('#00FF00');
+    });
+});
+
+it('doesn\'t say Saved beside a failure', async () => {
+    await openText();
+    await type(TEXT, 'One');
+    await click('Save changes');
+    expect(page()).toContain('Saved');
+    answers['POST /api/apps/config'] = [{ status: 500 }];
+    await type(TEXT, 'Two');
+    await click('Save changes');
+    expect(page()).toContain(UNSAVED);
+    expect(page()).not.toContain('Saved');
+});
+
+it('says once that a restart lost a change', async () => {
+    answers['POST /api/apps/config'] = [{ status: 500 }];
+    await openText();
+    await type(TEXT, 'New');
+    await click('Save changes');
+    board.text.text = 'Hello';
+    await restarted();
+    expect(value(TEXT)).toBe('Hello');
+    expect(alerts()).toEqual([expect.stringContaining('Your last change was lost')]);
+    expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(true);
+    await click('Apps');
+    await openText();
+    expect(alerts()).toEqual([]);
+});
+
+describe('answers that arrive late', () => {
+    it.each([
+        { request: APPS, name: 'Apps', change: () => { board.active = 'text'; }, shows: 'Now showing Text' },
+        { request: CONFIG, name: 'Settings', change: () => { board.brightness = 100; }, shows: '50%' },
+        { request: WIFI, name: 'Settings', change: () => { board.network = 'Attic'; }, shows: 'Attic' },
+        { request: UPDATE, name: 'Settings', change: () => { board.version = 'v1.1.0'; }, shows: 'v1.1.0' },
+        { request: STATUS, name: 'Status', change: () => { board.bootedAt = Date.now() - 5000; }, shows: '00:00:0' },
+    ])('don\'t bring back old errors or data: $request', async ({ request, name, change, shows }) => {
+        await tab(name);
+        for (const status of [200, 503]) {
+            // Asked before a restart, answered after it
+            answers[`GET ${request}`] = [{ after: 3000, status }];
+            await restarted();
+            change();
+            await restarted();
+            expect(page()).toContain(shows);
+            await pass(3000);
+            expect(page()).toContain(shows);
+            expect(alerts()).toEqual([]);
+        }
+    });
+
+    it('don\'t bring back the old firmware\'s version', async () => {
+        await openText();
+        await type(TEXT, 'Edited');
+        answers[`GET ${STATUS}`] = [{ after: 3000 }];
+        await restarted();
+        board.version = 'v1.1.0';
+        await restarted();
+        await pass(3000);
+        expect(page()).toContain('The controller has new firmware');
+    });
+
+    it('don\'t hold up the ones after them', async () => {
+        await tab('Settings');
+        await click('Firmware');
+        board.update = { state: 'running', size: 100, written: 30 };
+        // Every answer takes longer than the time to the next question
+        answers[`GET ${UPDATE}`] = Array.from({ length: 20 }, () => ({ after: 2500 }));
+        await pass(9100);
+        expect(page()).toContain('30%');
+    });
+
+    it('from before a save don\'t undo it', async () => {
+        answers['POST /api/apps/config'] = [{ after: 1000 }];
+        await openText();
+        await type(TEXT, 'New');
+        await click('Save changes');
+        // Overtakes the save on its way there, and is back after it
+        board.text = { ...board.text, text: 'Hello' };
+        answers[`GET ${APPS}`] = [{ after: 2000 }];
+        await restarted();
+        await pass(2000);
+        expect(value(TEXT)).toBe('New');
+    });
+
+    it('from after a save do count', async () => {
+        await tab('Settings');
+        await type('input[type=range]', '100');
+        await click('Save changes');
+        board.brightness = 20;
+        await pass(1000);
+        await restarted();
+        expect(value('input[type=range]')).toBe('20');
+    });
+});
+
+describe('Status', () => {
+    it('keeps the values when a refresh fails, without counting on', async () => {
+        await tab('Status');
+        await pass(3000);
+        expect(page()).toContain('00:01:43');
+        answers[`GET ${STATUS}`] = [{ status: 503 }];
+        await click('Refresh');
+        expect(alerts()).toEqual([expect.stringMatching(/Couldn't load the status.*Error 503.*Try again/s)]);
+        await pass(5000);
+        expect(page()).toContain('00:01:43');
+        await click('Try again');
+        expect(alerts()).toEqual([]);
+        expect(page()).toContain('00:01:48');
+    });
+
+    it('doesn\'t count the uptime on while the board restarts', async () => {
+        await tab('Settings');
+        await click('Restart controller');
+        await confirm('Restart');
+        await tab('Status');
+        await pass(1500);
+        const before = page().match(/Uptime(\S+)/)![1];
+        await pass(1500);
+        expect(page()).toContain(`Uptime${before}`);
+    });
+});
+
+describe('switching apps', () => {
+    const show = (name: string) => { find(`button[aria-label="Show ${name} on the panel"]`).click(); };
+    const switches = () => sent.filter(({ request }) => request === 'POST /api/apps/active').map(({ body }) => body.id);
+
+    it('ends with the last one on the page and the panel', async () => {
+        answers['POST /api/apps/active'] = [{ after: 1000 }];
+        show('Text');
+        await pass();
+        show('Weather');
+        await pass();
+        expect(switches()).toEqual(['text']);
+        await pass(1000);
+        expect(switches()).toEqual(['text', 'weather']);
+        expect(page()).toContain('Now showing Weather');
+        expect(board.active).toBe('weather');
+    });
+
+    it('skips the ones in between', async () => {
+        answers['POST /api/apps/active'] = [{ after: 1000 }];
+        for (const name of ['Text', 'Weather', 'Clock']) {
+            show(name);
+            await pass();
+        }
+        await pass(1000);
+        expect(switches()).toEqual(['text', 'clock']);
+        expect(page()).toContain('Now showing Clock');
+    });
+
+    it('only tells about the last one', async () => {
+        answers['POST /api/apps/active'] = [{ after: 1000, status: 400 }];
+        show('Text');
+        await pass();
+        show('Weather');
+        await pass(1100);
+        expect(alerts()).toEqual([]);
+        expect(page()).toContain('Now showing Weather');
+    });
+
+    it('isn\'t undone by a list from meanwhile', async () => {
+        answers['POST /api/apps/active'] = [{ after: 1000 }];
+        show('Text');
+        await pass();
+        // The switch is still on its way there
+        board.active = 'clock';
+        answers[`GET ${APPS}`] = [{}, { after: 1500 }];
+        await restarted();
+        await restarted();
+        board.active = 'text';
+        await pass(2000);
+        expect(page()).toContain('Now showing Text');
+    });
+});
+
+describe('restarting', () => {
+    it('shows a single notice, in a live region that was there before', async () => {
+        const region = find('main > [role=status]');
+        expect(region.textContent!.trim()).toBe('');
+        await tab('Settings');
+        await click('Restart controller');
+        await confirm('Restart');
+        expect(region.textContent).toContain('Restarting');
+        answers[`GET ${APPS}`] = [{ lost: true }, { lost: true }];
+        await tab('Apps');
+        expect(alerts()).toEqual([]);
+        restartStore.notice = null;
+        await pass();
+        // Told once nothing else explains it, with a retry also inside an app's page
+        expect(alerts()).toEqual([expect.stringContaining("Couldn't reach the controller")]);
+    });
+
+    it('offers to load the apps again inside an app\'s page', async () => {
+        await openText();
+        answers[`GET ${APPS}`] = [{ status: 503 }];
+        await restarted();
+        expect(alerts()).toEqual([expect.stringContaining("Couldn't load the apps")]);
+        await click('Try again');
+        expect(alerts()).toEqual([]);
+    });
+
+    it('may be under way when the answer to a join got lost', async () => {
+        await tab('Settings');
+        await openWifi('Attic');
+        answers[`POST ${WIFI}`] = [{ lost: true }];
+        await join();
+        expect(page()).toContain('The controller may be restarting');
+        expect(page()).toContain('another network');
+        answers[`GET ${WIFI}/scan`] = [{ lost: true }];
+        await pass(2000);
+        expect(alerts()).toEqual([]);
+        expect(value(NETWORK)).toBe('Attic');
+        expect(find<HTMLButtonElement>('button', 'Join network').disabled).toBe(true);
+
+        // It wasn't
+        await pass(10_000);
+        expect(alerts()).toEqual([expect.stringContaining("Couldn't join Attic")]);
+        expect(value(NETWORK)).toBe('Attic');
+        expect(find<HTMLButtonElement>('button', 'Join network').disabled).toBe(false);
+    });
+
+    it.each([
+        { path: WIFI, act: async () => { await openWifi('Attic'); await join(); }, title: "Couldn't join Attic" },
+        { path: WIFI + '/forget', act: async () => { await click('Forget network'); await confirm('Forget'); }, title: "Couldn't forget the network" },
+        { path: '/api/system/restart', act: async () => { await click('Restart controller'); await confirm('Restart'); }, title: "The controller didn't restart" },
+    ])('is refused for good with an HTTP error: $path', async ({ path, act, title }) => {
+        answers[`POST ${path}`] = [{ status: 503 }];
+        await tab('Settings');
+        await act();
+        expect(alerts()).toEqual([expect.stringContaining(title)]);
+        expect(restartStore.notice).toBeNull();
+    });
+});
+
+describe('Firmware', () => {
+    const NEW = 'input[autocomplete=new-password]', INSTALL = 'input[placeholder="Update password"]', CURRENT = 'input[placeholder="Current password"]';
+
+    async function openFirmware() {
+        await tab('Settings');
+        await click('Firmware');
+    }
+
+    async function upload() {
+        await type(INSTALL, 'password1');
+        const input = find<HTMLInputElement>('input[type=file]');
+        Object.defineProperty(input, 'files', { value: [new File(['x'], 'firmware.bin')] });
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await pass();
+        await click('Install file');
+        await confirm('Install');
+    }
+
+    it('installs with the password that was sent, and keeps what was typed since', async () => {
+        await openFirmware();
+        await click('Change password');
+        await type(CURRENT, 'password1');
+        await type(NEW, 'password2');
+        answers['POST /api/system/update/password'] = [{ after: 1000 }];
+        await click('Change password', 'button.text-primary');
+        await type(NEW, 'password3');
+        await pass(1000);
+        expect(value(INSTALL)).toBe('password2');
+        expect(value(CURRENT)).toBe('');
+        expect(value(NEW)).toBe('password3');
+    });
+
+    it('closes when its upload is in', async () => {
+        await openFirmware();
+        await upload();
+        uploads[0].finish();
+        await pass();
+        expect(page()).toContain('Update installed');
+        expect(page()).toContain('Restart controller');
+    });
+
+    it('leaves a page alone that was opened during the upload', async () => {
+        await openFirmware();
+        await upload();
+        await click('Settings');
+        await openWifi('Attic');
+        uploads[0].finish();
+        await pass();
+        expect(page()).toContain('Update installed');
+        expect(value(NETWORK)).toBe('Attic');
+    });
+
+    it('tells about a failed scan', async () => {
+        await tab('Settings');
+        await click('Change network');
+        answers[`GET ${WIFI}/scan`] = [{ status: 503 }];
+        await pass(2000);
+        expect(alerts()).toEqual(["Couldn't scan: Error 503"]);
+    });
+
+    it('leaves a page alone that was opened during a join', async () => {
+        await tab('Settings');
+        await openWifi('Attic');
+        answers[`POST ${WIFI}`] = [{ after: 1000 }];
+        await join();
+        await click('Settings');
+        await openWifi('Garage');
+        await pass(1000);
+        expect(page()).toContain('Joining Attic');
+        expect(value(NETWORK)).toBe('Garage');
+    });
+
+    it('only closes over an update that finished since it opened', async () => {
+        board.update = { state: 'installed', source: 'network' };
+        await openFirmware();
+        await pass(6000);
+        expect(page()).toContain('App slot');
+        restartStore.notice = null;
+        board.update = {};
+        await pass(6000);
+        board.update = { state: 'installed', source: 'network' };
+        await pass(6000);
+        expect(page()).toContain('Restart controller');
+        expect(page()).toContain('Update installed');
+    });
+
+    it('notices the restart after an update that went by unseen', async () => {
+        await openFirmware();
+        // The board restarts right after saying so, runs the same version again, and the answer takes 9 seconds
+        board.update = { state: 'installed', source: 'network' };
+        answers[`GET ${UPDATE}`] = [{ after: 9000 }, ...Array.from({ length: 9 }, () => ({ after: 9900, lost: true }))];
+        await pass(5000);
+        // Requests take 1.5 seconds to get there, so it has been up that much longer when it answers one
+        board.bootedAt = Date.now() - 1500;
+        board.update = {};
+        await pass(9100);
+        expect(page()).toContain('Update installed');
+        await pass(5000);
+        expect(page()).not.toContain('Update installed');
+        expect(restartStore.returns).toBe(1);
+    });
+
+    it('doesn\'t call a failed release check a failed update', async () => {
+        await openFirmware();
+        answers['POST /api/system/update/release/check'] = [{ status: 503 }];
+        await click('Check now');
+        expect(alerts()).toEqual(["Couldn't check for updates: Error 503"]);
+    });
+});

@@ -1,6 +1,8 @@
 import {untrack} from "svelte";
 import type {ApiResponse} from "$lib/api";
 import {saveFailure, wasApplied, type Failure} from "$lib/failures";
+import type {AppConfig, SystemConfig} from "$lib/interfaces";
+import {trackEdits} from "$lib/services/firmware.svelte";
 
 function copy<T>(source: T): T {
     return JSON.parse(JSON.stringify(source));
@@ -24,16 +26,24 @@ export class SettingsForm<T extends object> {
     // What Revert goes back to
     board = $state<T | null>(null);
     failure = $state<Failure | null>(null);
+    // The failed save can be tried again, even without edits
+    retry = $state(false);
 
     private saving = false;
+    private savedAt = 0;
+    // The board has a change that it couldn't save
+    private unsaved = false;
 
-    // Takes the board's values whenever they were read, and keeps edits. Not during a save, which may have
-    // changed them: save() does it once it knows how that went
-    sync(source: T | undefined): void {
-        if (!source) return;
+    get dirty(): boolean {
+        return JSON.stringify(this.values) !== JSON.stringify(this.board);
+    }
+
+    // Takes the board's values whenever they were read, and keeps edits. Not if a save may have changed
+    // them since they were asked for: save() takes them itself once it knows how that went
+    sync(source: T, askedAt = Date.now()): void {
         const board = copy(source);
         untrack(() => {
-            if (this.saving) return;
+            if (this.saving || askedAt < this.savedAt) return;
             this.values = this.values ? merge(this.values, this.board, this.board, board) : board;
             this.board = copy(board);
         });
@@ -46,6 +56,7 @@ export class SettingsForm<T extends object> {
         const before = this.board;
         const sent = copy(this.values);
         this.failure = null;
+        this.retry = false;
         this.saving = true;
 
         const change = await send(sent);
@@ -57,13 +68,43 @@ export class SettingsForm<T extends object> {
             this.values = merge(this.values, sent, applied ?? before, board);
             this.board = copy(board);
         }
-        if (change.error !== null) this.failure = saveFailure(change, current);
+        this.retry = change.error !== null;
+        if (this.retry) this.failure = saveFailure(change, current);
+        if (applied) this.unsaved = this.retry;
         this.saving = false;
-        return change.error === null;
+        this.savedAt = Date.now();
+        return !this.retry;
     }
 
     revert(): void {
         this.values = this.board && copy(this.board);
         this.failure = null;
+        this.retry = false;
+    }
+
+    // The board is back with what it had saved
+    restarted(): void {
+        if (this.saving) return;
+        this.failure = this.unsaved ? {
+            title: "Your last change was lost",
+            message: "The controller restarted before it could be saved",
+        } : null;
+        this.retry = this.unsaved = false;
     }
 }
+
+// They outlive their pages, so edits and a failed save are still there when one is opened again
+export const forms = new Map<string, SettingsForm<any>>();
+
+function open<T extends object>(id: string): SettingsForm<T> {
+    let form = forms.get(id);
+    if (!form) {
+        const created = form = new SettingsForm<T>();
+        forms.set(id, created);
+        trackEdits(() => created.dirty);
+    }
+    return form;
+}
+
+export const appForm = (id: string) => open<AppConfig>(`app ${id}`);
+export const settingsForm = open<SystemConfig>('settings');

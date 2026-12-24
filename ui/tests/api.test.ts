@@ -40,6 +40,7 @@ describe('apiRequest', () => {
         expect(url).toBe('/api/system/update/verify');
         expect(options.method).toBe('POST');
         expect(options.body).toBe('{"a":1}');
+        expect(options.cache).toBe('no-store');
         expect(options.headers).toMatchObject({ 'Content-Type': 'application/json', 'X-Update-Password': 'secret' });
     });
 
@@ -48,6 +49,19 @@ describe('apiRequest', () => {
         expect(await apiRequest('/api/system/update/verify', 'POST')).toEqual({
             data: null, error: 'Too many wrong passwords', status: 429
         });
+    });
+
+    it('takes a change as made when only its answer can\'t be read', async () => {
+        vi.stubGlobal('fetch', respond(200, '<html>'));
+        expect(await apiRequest('/api/apps/active', 'POST')).toEqual({ data: null, error: null });
+        // There's nothing to show without the data though
+        expect(await apiRequest('/api/apps')).toMatchObject({ data: null, error: expect.any(String), status: 200 });
+
+        // Cut off while reading a refusal
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: false, status: 503, text: () => Promise.reject(new TypeError('Load failed'))
+        }));
+        expect(await apiRequest('/api/apps/active', 'POST')).toEqual({ data: null, error: 'Load failed', status: 503 });
     });
 
     it('reports network failures', async () => {
