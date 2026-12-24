@@ -5,6 +5,8 @@
   "scripts": {
     "simulator": "python simulator/build.py && npm --prefix ui run simulator",
     "simulator:build": "python simulator/build.py && npm --prefix ui run simulator:build",
+    "simulator:test": "python simulator/build.py && npm --prefix ui run simulator:test --",
+    "simulator:update": "npm run simulator:test -- -u",
     "release": "semantic-release"
   },
   "devDependencies": {

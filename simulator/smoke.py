@@ -1,6 +1,12 @@
 """Exercise the built simulator in headless Chromium without a server or board."""
+from importlib.metadata import version
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+
+# Each Playwright version drives its own Chromium, so use the one CI installs
+wanted = (Path(__file__).parent / "requirements.txt").read_text().strip()
+if (found := f"playwright=={version('playwright')}") != wanted:
+    raise SystemExit(f"The smoke test needs {wanted}, but {found} is installed (see README.md).")
 
 dist = Path(__file__).resolve().parents[1] / "ui/simulator/dist"
 

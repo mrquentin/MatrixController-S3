@@ -75,10 +75,8 @@ export async function apiRequest<T>(url: string, method = 'GET', body?: unknown)
         if (method !== 'POST' || ![ENDPOINTS.APP_ACTIVE, ENDPOINTS.APP_CONFIG].includes(url))
             throw new Error('Unsupported simulator request')
         const data = call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body)
-        const state = describe()
-        active.set(state.active ?? '')
-        const apps = Object.fromEntries(state.apps.map(a => [a.id, a.config]))
-        localStorage.setItem(key, JSON.stringify({active: state.active, apps}))
+        active.set(describe().active ?? '')
+        localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
         return {data, error: null}
     } catch (error) {
         return {data: null, error: String(error)}

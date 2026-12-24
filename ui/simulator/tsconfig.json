@@ -1,4 +1,7 @@
 {
     "extends": "../tsconfig.app.json",
-    "include": ["main.ts", "bridge.ts", "Simulator.svelte"]
+    "compilerOptions": {
+        "types": ["svelte", "vite/client", "node"]
+    },
+    "include": ["*.ts", "*.svelte"]
 }
