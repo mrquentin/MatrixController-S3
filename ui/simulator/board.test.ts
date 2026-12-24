@@ -1,10 +1,7 @@
 import jsQR from 'jsqr'
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import createMatrix from './generated/matrix.mjs'
-import {picture} from './picture'
-
-const WIDTH = 128
-const HEIGHT = 64
+import {HEIGHT, picture, WIDTH} from './panel'
 
 let board: typeof import('./board.svelte')
 let apps: Awaited<ReturnType<typeof createMatrix>>

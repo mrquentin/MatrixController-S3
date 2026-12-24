@@ -2,6 +2,8 @@ import {readFileSync} from 'node:fs'
 import {describe, expect, it, vi} from 'vitest'
 import {ENDPOINTS} from '$lib/config'
 import createMatrix from './generated/matrix.mjs'
+import {HEIGHT, WIDTH} from './panel'
+import {player, readRecording} from './recording'
 
 // Slow and failing networks and storage. All delays are in simulated time, so nothing here waits.
 
@@ -9,14 +11,13 @@ const REPLY = {ok: 0, httpError: 1, timeout: 2, unreachable: 3, cityNotFound: 4,
 const STORAGE = {ok: 0, openFails: 1, full: 2}
 const FAULTS = {latency: 0, weather: REPLY.ok, race: REPLY.ok, storage: STORAGE.ok}
 const NOT_SAVED = "Applied, but couldn't be saved: it's lost when this page is reloaded"
-const WIDTH = 128
-const HEIGHT = 64
 
 /** A panel that has just drawn its first frame, at 0 ms, with weather and F1 set up. */
 async function start(active: string, faults: Partial<typeof FAULTS> = {}) {
     const matrix = await createMatrix()
     let now = 0
     const panel = {
+        matrix,
         weather: 0,
         faults(changes: Partial<typeof FAULTS> = {}) {
             const {latency, weather, race, storage} = {...FAULTS, ...changes}
@@ -209,6 +210,53 @@ describe('MultiViewer answers', () => {
         panel.faults({race: REPLY.unreachable})
         expect(panel.text(15_000)).toContain('Canadian GP')
         expect(panel.text(21_000)).toEqual(NOT_REACHABLE)
+    })
+})
+
+describe('F1 sessions and recordings', () => {
+    const LAP = '1:13.127' // the fastest in the sample Q1
+    const sample = async () => {
+        const path = new URL('../../simulator/recordings/synthetic-qualifying.jsonl', import.meta.url)
+        return readRecording(new File([readFileSync(path)], 'sample.jsonl'))
+    }
+
+    it('fail like the race, and come back', async () => {
+        const panel = await start('f1')
+        panel.matrix._selectF1Session(3, 1)
+        expect(panel.text(2000)).toContain(LAP)
+        panel.faults({race: REPLY.unreachable})
+        expect(panel.text(16_000)).toContain(LAP)
+        expect(panel.text(24_000)).toEqual(NOT_REACHABLE)
+        panel.faults()
+        expect(panel.text(31_000)).toContain(LAP)
+    })
+
+    it('answer after the network delay', async () => {
+        const panel = await start('f1', {latency: 500})
+        panel.at(600) // the race
+        panel.matrix._selectF1Session(2, 1)
+        expect(panel.text(1100)).toContain('Canadian GP') // asked for in the next frame, at 610
+        expect(panel.text(1110)).toEqual(['No laps yet'])
+    })
+
+    it('play on while MultiViewer gives no answers', async () => {
+        const positions: number[] = []
+        const panel = await start('f1', {race: REPLY.timeout})
+        panel.matrix.recordedReply = player(await sample(), ms => positions.push(ms))
+        panel.matrix._playF1Recording()
+        expect(panel.text(10_000)).toEqual(NOT_REACHABLE)
+        expect(positions).toEqual([])
+
+        panel.faults()
+        panel.at(20_000)
+        const before = positions.at(-1)!
+        expect(positions[0]).toBe(0)
+        panel.faults({race: REPLY.httpError})
+        panel.at(30_000)
+        expect(positions.at(-1)).toBe(before)
+        panel.faults()
+        panel.at(36_000)
+        expect(positions.at(-1)).toBeGreaterThan(before + 10_000)
     })
 })
 

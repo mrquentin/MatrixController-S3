@@ -1,46 +1,12 @@
 import {describe, expect, it, vi} from 'vitest'
 import {ENDPOINTS} from '$lib/config'
 import type {AppsState} from '$lib/interfaces'
-import createMatrix from './generated/matrix.mjs'
-import {picture} from './picture'
+import {BAND_TOP, EPOCH, FLAGS, HEIGHT, picture, rows, start, WEATHER, WIDTH} from './panel'
 
 // The clock shows the computer's local time, so the tests need a fixed time zone, with summer time
 process.env.TZ = 'America/Toronto'
 
-const WIDTH = 128
-const HEIGHT = 64
-const BAND_TOP = HEIGHT - 14 // the F1 app's flag and pit lane messages
 const APPS = ['clock', 'weather', 'f1', 'text']
-const SETTINGS = {weather: {city: 'Montreal'}, f1: {host: 'simulator'}}
-
-const FLAGS = {green: 1, yellow: 2, safetyCar: 4, red: 5, virtualSafetyCar: 6, vscEnding: 7}
-const WEATHER = {clear: 0, cloudy: 3, rain: 61, snow: 71, storm: 95}
-
-// Monday 1 June 2026, 10:42 in Toronto
-const EPOCH = Date.UTC(2026, 5, 1, 14, 42)
-const INPUTS = {ms: 0, epoch: EPOCH, weather: WEATHER.clear, flag: FLAGS.green, closed: false}
-
-/** A panel that has just started with these saved settings. Nothing is shared between panels. */
-async function start(active: string, settings: object = {}) {
-    const matrix = await createMatrix()
-    const saved = JSON.stringify({active, apps: {...SETTINGS, ...settings}})
-    matrix.ccall('initPanel', null, ['string'], [saved])
-    return {
-        /** Draws one frame. Time and sample data only change through the inputs. */
-        frame(inputs: Partial<typeof INPUTS> = {}) {
-            const {ms, epoch, weather, flag, closed} = {...INPUTS, ...inputs}
-            const pixels = matrix._frame(ms, epoch, weather, flag, closed)
-            return matrix.HEAPU8.slice(pixels, pixels + WIDTH * HEIGHT * 3)
-        },
-        request(action: string, body: object = {}) {
-            const result = matrix.ccall('requestApps', 'string', ['string', 'string'], [action, JSON.stringify(body)])
-            if (!result) throw new Error('Rejected')
-            return JSON.parse(result)
-        },
-    }
-}
-
-const rows = (frame: Uint8Array, from: number, to: number) => frame.slice(from * WIDTH * 3, to * WIDTH * 3)
 const isBlank = (pixels: Uint8Array) => pixels.every(value => value === 0)
 const countDifferent = (frames: Uint8Array[]) => new Set(frames.map(picture)).size
 

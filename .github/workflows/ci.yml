@@ -132,6 +132,8 @@ jobs:
           name: simulator-frames
           path: ui/simulator/frames
           retention-days: 14
+      - name: Test the F1 recorder
+        run: python simulator/test_record.py
       - name: Smoke test
         run: python simulator/smoke.py
 
