@@ -72,10 +72,20 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual([line["response"] for line in lines], replies)
         self.assertFalse(any("TimingData" in query for _, _, query in queries))
 
-    def test_time_never_goes_back(self):
-        with mock.patch("record.time.time_ns", side_effect=[5_000_000_000, 3_000_000_000, 6_000_000_000]):
+    def test_time_goes_on_when_the_clock_is_set_back(self):
+        # The start, then before and after each poll and before its wait
+        ticks = [100, 100, 100.5, 100.5, 101, 101.25, 101.25, 102, 102.75, 102.75]
+        clock = mock.Mock(side_effect=[5_000_000_000, *[3_000_000_000] * 9])
+        with mock.patch("record.time.time_ns", clock), mock.patch("record.time.monotonic", side_effect=ticks):
             lines, _ = self.record(*(session("Race", lap) for lap in range(3)))
-        self.assertEqual([line["t"] for line in lines], [5000, 5000, 6000])
+        self.assertEqual([line["t"] for line in lines], [5500, 6250, 7750])
+
+    def test_skips_replies_the_simulator_could_not_open(self):
+        nested = b'{"data":' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+        first, second = session("Race"), session("Race", 2)
+        with mock.patch("record.MAX_LINE_SIZE", 1000):
+            lines, _ = self.record(first, b'{"data":1e999}', b'{"data":NaN}', nested, {"data": "x" * 1000}, second)
+        self.assertEqual([line["response"] for line in lines], [first, second])
 
     def test_stops_before_the_file_is_too_large_to_open(self):
         replies = [session("Race", lap) for lap in range(4)]

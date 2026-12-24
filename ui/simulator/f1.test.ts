@@ -17,6 +17,7 @@ async function startF1() {
     let ms = 0
     frame()
     const panel = {
+        matrix,
         /** Runs the simulated clock for this long and returns the last frame. */
         run(duration: number, inputs = {}) {
             const end = ms + duration
@@ -76,6 +77,37 @@ describe('sample sessions', () => {
         const first = panel.run(0)
         const second = panel.run(1000)
         expect(picture(rows(first, 20, 60))).not.toBe(picture(rows(second, 20, 60)))
+    })
+
+    it.each(['paused', 'trackTime', 'systemTime'])('leaves out %s when the query does not ask for it', async field => {
+        // MultiViewer's track time is behind its clock, so each field changes the time left
+        const response = {data: {
+            f1LiveTimingState: {
+                SessionInfo: {Type: 'Qualifying', Name: 'Qualifying'}, SessionStatus: {Status: 'Started'},
+                ExtrapolatedClock: {Utc: new Date(EPOCH).toISOString(), Remaining: '00:18:00', Extrapolating: true},
+            },
+            f1LiveTimingClock: {paused: true, trackTime: EPOCH + 60_000, systemTime: EPOCH - 30_000},
+        }}
+        const shown = async (clockFields: object, query?: string) => {
+            const panel = await startF1()
+            if (query) {
+                // The firmware's own text, as it is in memory
+                const text = 'f1LiveTimingClock { paused trackTime systemTime }'
+                const at = Buffer.from(panel.matrix.HEAPU8).indexOf(text)
+                expect(at).toBeGreaterThan(0)
+                panel.matrix.HEAPU8.set(Buffer.from(text.replace(query, '_'.repeat(query.length))), at)
+            }
+            const reply = structuredClone(response)
+            reply.data.f1LiveTimingClock = clockFields as typeof reply.data.f1LiveTimingClock
+            panel.play(await readRecording(file(JSON.stringify({t: EPOCH, response: reply}))))
+            return picture(panel.run(5000))
+        }
+        // Without `paused` the clock runs, and only then does systemTime count
+        const all = {...response.data.f1LiveTimingClock, paused: field === 'paused'}
+        const without = Object.fromEntries(Object.entries(all).filter(([name]) => name !== field))
+        const expected = await shown(without)
+        expect(await shown(all)).not.toBe(expected)
+        expect(await shown(all, field)).toBe(expected)
     })
 })
 
@@ -179,6 +211,25 @@ describe('playback', () => {
         await expect(picture(withBand)).toMatchFileSnapshot('frames/f1-playback-yellow.txt')
         await expect(picture(panel.run(2000))).toMatchFileSnapshot('frames/f1-playback-double-yellow.txt')
         expect(picture(panel.run(7000))).toBe(picture(red))
+    })
+
+    it('leaves the sample session where it was', async () => {
+        for (const session of [SESSIONS.sprint, SESSIONS.q1]) {
+            const uninterrupted = await startF1()
+            uninterrupted.select(session)
+            const expected = picture(rows(uninterrupted.run(22_000), 0, LABEL_END))
+
+            const panel = await startF1()
+            panel.select(session)
+            panel.run(10_000)
+            const recording = await sample()
+            panel.play(recording)
+            panel.run(20_000)
+            panel.play(recording)
+            panel.run(20_000)
+            panel.select(session)
+            expect(picture(rows(panel.run(12_000), 0, LABEL_END))).toBe(expected)
+        }
     })
 
     it('stays on the last reply at the end', async () => {

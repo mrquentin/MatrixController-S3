@@ -47,14 +47,14 @@ namespace {
 
     const Session* session = &sessions[0];
     State state = State::Running;
-    bool recording;
+    bool recording;  // the sample session waits meanwhile
 
     // Time left at `since` on the simulated clock. Like MultiViewer, the samples only send a new
     // pair when the clock starts or stops, the firmware counts down in between.
     int64_t remaining, since;
 
     int64_t timeLeft() {
-        if (state != State::Running) return remaining;
+        if (state != State::Running || recording) return remaining;
         return std::max<int64_t>(0, remaining - (SystemClock::epochMs() - since));
     }
 
@@ -62,7 +62,7 @@ namespace {
     uint32_t ranMs, startedMs;
 
     uint32_t runningMs() {
-        return state == State::Running ? ranMs + (millis() - startedMs) : ranMs;
+        return state == State::Running && !recording ? ranMs + (millis() - startedMs) : ranMs;
     }
 
     std::string isoUtc(const int64_t ms) {
@@ -191,6 +191,8 @@ extern "C" {
 
     /// Plays Module.recordedReply(epoch) instead of a sample, from the next frame on.
     EMSCRIPTEN_KEEPALIVE void playF1Recording() {
+        remaining = timeLeft();
+        ranMs = runningMs();
         recording = true;
         refreshTask("f1");
     }
