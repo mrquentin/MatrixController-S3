@@ -60,7 +60,7 @@
             const response = await apiRequest<WifiNetwork[]>(ENDPOINTS.WIFI_SCAN);
             if (stopped) return;
             // While the board restarts, the notice about that explains it
-            scanError = restartStore.pending ? null : response.error;
+            scanError = restartStore.away ? null : response.error;
             if (response.data?.length) networks = response.data;
             // Keep the list fresh while the page stays open
             timer = setTimeout(scan, response.data?.length ? 10000 : 2000);

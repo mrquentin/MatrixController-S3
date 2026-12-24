@@ -40,7 +40,7 @@
         <div transition:fade={{ duration: fadeMs }}><Alert {...form.failure}/></div>
     {/if}
     <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none {justSaved && !dirty ? 'disabled:bg-success disabled:text-success-content' : 'disabled:bg-base-content/10 disabled:text-base-content/35'}"
-            onclick={save} disabled={(!dirty && !form.retry) || !valid || busyStore.active}>
+            onclick={save} disabled={(!dirty && !form.retry) || form.outdated || !valid || busyStore.active}>
         {#if justSaved && !dirty}
             <span class="flex items-center gap-1.5" in:fade={{ duration: fadeMs }}>
                 <Icon name="check" class="size-5" strokeWidth={2.5}/> Saved

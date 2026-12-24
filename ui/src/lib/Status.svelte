@@ -1,8 +1,14 @@
+<script module lang="ts">
+    import {inOrder} from "$lib/order";
+
+    // Shared by every time this page is opened: a late answer from an earlier one is old
+    const loads = inOrder();
+</script>
+
 <script lang="ts">
     import type { SystemStatus } from "$lib/interfaces"
     import {apiRequest} from "$lib/api";
     import {requestFailure, type Failure} from "$lib/failures";
-    import {inOrder} from "$lib/order";
     import {firmwareStore} from "$lib/services/firmware.svelte";
     import {restartStore} from "$lib/services/restart.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
@@ -42,8 +48,6 @@
         const text = value.replaceAll('_', ' ').toLowerCase();
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
-
-    const loads = inOrder();
 
     async function load() {
         refreshing = true;

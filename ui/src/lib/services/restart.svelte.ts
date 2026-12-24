@@ -59,8 +59,10 @@ export class RestartStore {
 
     get phase(): 'none' | 'restarting' | 'held' | 'missing' | 'unchanged' {
         if (!this.notice) return 'none';
-        if (this.misses > 0) return this.misses >= MISSING_AFTER && this.notice.address ? 'missing' : 'restarting';
+        if (this.misses >= MISSING_AFTER && this.notice.address) return 'missing';
+        // Stays that way over a single missed answer
         if (this.held >= (this.notice.failure ? HELD_AFTER : UNCHANGED_AFTER)) return 'unchanged';
+        if (this.misses > 0) return 'restarting';
         return this.held >= HELD_AFTER ? 'held' : 'restarting';
     }
 
@@ -79,14 +81,18 @@ export class RestartStore {
         this.notice = notice;
         this.since = since;
         this.version = firmwareStore.current;
-        this.held = 0;
         this.lookAgain();
         if (!this.watching) this.watch();
     }
 
     // Asking never stops, this only gives the board more time before it counts as missing
     lookAgain(): void {
-        this.misses = 0;
+        this.misses = this.held = 0;
+    }
+
+    // Forgets about a restart that didn't happen
+    dismiss(): void {
+        if (this.phase === 'unchanged') this.notice = null;
     }
 
     private async watch(): Promise<void> {

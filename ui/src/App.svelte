@@ -67,8 +67,11 @@
     async function loadConfig(saved?: SystemConfig): Promise<ApiResponse<ConfigState>> {
         const askedAt = Date.now();
         const response = await busyStore.run(() => configLoads(apiRequest<ConfigState>(ENDPOINTS.SYSTEM_CONFIG)));
-        // What is shown is newer
-        if (!response) return { data: config, error: null };
+        // A newer one came in first. It's shown already, unless it failed
+        if (!response) {
+            if (configFailure && config && saved) config.config = saved;
+            return { data: configFailure ? null : config, error: null };
+        }
         if (response.data) {
             config = response.data;
             settingsForm.sync(config.config, askedAt);
@@ -163,7 +166,7 @@
                 <Alert {...restartStore.notice?.failure ?? {
                     title: "The controller didn't restart",
                     message: 'It still runs as before. Try to restart it again in Settings.'
-                }}/>
+                }} action="Dismiss" onAction={() => restartStore.dismiss()}/>
             </div>
         {/if}
 

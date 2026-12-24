@@ -64,8 +64,16 @@
 
     // Polls so progress and results show: often while the board is busy with an update or a release
     // check, now and then otherwise, which picks up uploads started from PlatformIO
+    let polling = false;
+    async function poll() {
+        // A slow board isn't asked again before it has answered
+        if (polling) return;
+        polling = true;
+        await reload();
+        polling = false;
+    }
     $effect(() => {
-        const timer = setInterval(reload, running || releaseBusy ? 1000 : 5000);
+        const timer = setInterval(poll, running || releaseBusy ? 1000 : 5000);
         return () => clearInterval(timer);
     });
 
@@ -114,6 +122,12 @@
         changingPassword = !!(currentPassword || newPassword);
         passwordSaved = true;
         await reload();
+    }
+
+    function cancelPassword() {
+        changingPassword = false;
+        passwordError = null;
+        currentPassword = newPassword = '';
     }
 
     // Asks before a long upload, which the board would otherwise only refuse at the end
@@ -268,7 +282,7 @@
                     {status.passwordSet ? 'Change password' : 'Set password'}
                 </button>
                 {#if status.passwordSet}
-                    <button type="button" class="grouped-row pressable-row" onclick={() => { changingPassword = false; passwordError = null; }}>
+                    <button type="button" class="grouped-row pressable-row" onclick={cancelPassword}>
                         Cancel
                     </button>
                 {/if}

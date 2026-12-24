@@ -12,6 +12,7 @@ let board: ReturnType<typeof createBoard>;
 let sent: { request: string, body: any }[];
 let uploads: { finish: () => void }[];
 let reload: ReturnType<typeof vi.fn>;
+let removed: string[];
 let restartStore: typeof import('../src/lib/services/restart.svelte')['restartStore'];
 let close: () => void;
 
@@ -38,7 +39,7 @@ function read(path: string): unknown {
                     { key: 'color', label: 'Color', type: 'color' },
                 ] },
                 { id: 'weather', name: 'Weather', schema: [], config: {} },
-            ],
+            ].filter(({ id }) => !removed.includes(id)),
         };
         case CONFIG: return {
             config: { debug: false, timezone: 'UTC0', display: { brightness: board.brightness, doubleBuffer: false, orientation: 'auto' } },
@@ -132,6 +133,7 @@ beforeEach(async () => {
     board = createBoard();
     sent = [];
     uploads = [];
+    removed = [];
     reload = vi.fn();
     vi.stubGlobal('fetch', answer);
     vi.stubGlobal('location', { reload });
@@ -228,6 +230,55 @@ describe('leaving a form', () => {
     });
 });
 
+it('says Saved for two seconds', async () => {
+    await openText();
+    for (const text of ['One', 'Two']) {
+        await type(TEXT, text);
+        await click('Save changes');
+        await pass(1800);
+        expect(page()).toContain('Saved');
+    }
+    await pass(200);
+    expect(page()).not.toContain('Saved');
+});
+
+it('doesn\'t save after a restart until the settings are loaded again', async () => {
+    await tab('Settings');
+    await type('input[type=range]', '100');
+    answers[`GET ${CONFIG}`] = [{ status: 503 }];
+    await restarted();
+    expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(true);
+    await click('Try again');
+    expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(false);
+    expect(value('input[type=range]')).toBe('100');
+});
+
+it('shows what was saved when a newer load of the settings failed', async () => {
+    await tab('Settings');
+    await type('input[type=range]', '100');
+    // The save reads the settings again, and the restart overtakes that
+    answers[`GET ${CONFIG}`] = [{ after: 1000, status: 503 }, { status: 503 }];
+    find('button', 'Save changes').click();
+    await pass();
+    await restarted();
+    await pass(1000);
+    expect(value('input[type=range]')).toBe('100');
+    expect(document.querySelector('.slider')).not.toBeNull();
+    await click('Try again');
+    expect(value('input[type=range]')).toBe('100');
+});
+
+it('lets go of edits in an app that\'s gone', async () => {
+    await openText();
+    await type(TEXT, 'New');
+    removed = ['text'];
+    await restarted();
+    expect(page()).toContain('Library');
+    board.version = 'v1.1.0';
+    await tab('Status');
+    expect(reload).toHaveBeenCalled();
+});
+
 it('doesn\'t say Saved beside a failure', async () => {
     await openText();
     await type(TEXT, 'One');
@@ -238,6 +289,18 @@ it('doesn\'t say Saved beside a failure', async () => {
     await click('Save changes');
     expect(page()).toContain(UNSAVED);
     expect(page()).not.toContain('Saved');
+});
+
+it('says in the list that a restart lost a change', async () => {
+    answers['POST /api/apps/config'] = [{ status: 500 }];
+    await openText();
+    await type(TEXT, 'New');
+    await click('Save changes');
+    await click('Apps');
+    expect(find('main li', 'Text').textContent).toContain('Changes not saved');
+    board.text.text = 'Hello';
+    await restarted();
+    expect(find('main li', 'Text').textContent).toContain('Last change was lost');
 });
 
 it('says once that a restart lost a change', async () => {
@@ -298,6 +361,20 @@ describe('answers that arrive late', () => {
         expect(page()).toContain('30%');
     });
 
+    it.each([
+        { request: APPS, name: 'Apps', change: () => { board.text.text = 'Newer'; }, shows: async () => { await openText(); return value(TEXT); }, expected: 'Newer' },
+        { request: UPDATE, name: 'Settings', change: () => { board.version = 'v1.1.0'; }, shows: async () => page(), expected: 'v1.1.0' },
+    ])('to a page that was closed don\'t undo newer ones: $request', async ({ request, name, change, shows, expected }) => {
+        answers[`GET ${request}`] = [{ after: 3000 }];
+        await tab('Status');
+        await tab(name);
+        await tab('Status');
+        change();
+        await tab(name);
+        await pass(3000);
+        expect(await shows()).toContain(expected);
+    });
+
     it('from before a save don\'t undo it', async () => {
         answers['POST /api/apps/config'] = [{ after: 1000 }];
         await openText();
@@ -320,6 +397,14 @@ describe('answers that arrive late', () => {
         await restarted();
         expect(value('input[type=range]')).toBe('20');
     });
+});
+
+it('reads the settings again when they\'re opened', async () => {
+    await tab('Settings');
+    await tab('Status');
+    board.brightness = 100;
+    await tab('Settings');
+    expect(value('input[type=range]')).toBe('100');
 });
 
 describe('Status', () => {
@@ -364,6 +449,31 @@ describe('switching apps', () => {
         expect(switches()).toEqual(['text', 'weather']);
         expect(page()).toContain('Now showing Weather');
         expect(board.active).toBe('weather');
+    });
+
+    it('keeps the order when the page is opened again meanwhile', async () => {
+        answers['POST /api/apps/active'] = [{ after: 1000 }];
+        show('Text');
+        await tab('Status');
+        await tab('Apps');
+        show('Weather');
+        await pass();
+        expect(switches()).toEqual(['text']);
+        await pass(1000);
+        expect(switches()).toEqual(['text', 'weather']);
+        expect(page()).toContain('Now showing Weather');
+        expect(board.active).toBe('weather');
+    });
+
+    it('goes back to the app on the panel when a list from meanwhile failed too', async () => {
+        answers['POST /api/apps/active'] = [{ after: 1000, lost: true }];
+        answers[`GET ${APPS}`] = [{ lost: true }, { lost: true }];
+        show('Text');
+        await pass();
+        await restarted();
+        await pass(1000);
+        expect(page()).toContain('Now showing Clock');
+        expect(alerts()).toEqual([expect.stringContaining("Couldn't reach the controller")]);
     });
 
     it('skips the ones in between', async () => {
@@ -446,6 +556,52 @@ describe('restarting', () => {
         expect(alerts()).toEqual([expect.stringContaining("Couldn't join Attic")]);
         expect(value(NETWORK)).toBe('Attic');
         expect(find<HTMLButtonElement>('button', 'Join network').disabled).toBe(false);
+
+        // Trying again replaces it, whatever comes of that
+        answers[`POST ${WIFI}`] = [{ status: 503 }];
+        await join();
+        expect(alerts()).toEqual([expect.stringContaining('Error 503')]);
+    });
+
+    it('can be dismissed once it turns out that it wasn\'t', async () => {
+        await tab('Settings');
+        answers['POST /api/system/restart'] = [{ lost: true }];
+        await click('Restart controller');
+        await confirm('Restart');
+        await pass(10_000);
+        expect(alerts()).toEqual([expect.stringContaining("The controller didn't restart")]);
+        await click('Dismiss');
+        expect(alerts()).toEqual([]);
+    });
+
+    it('says when the controller holds it back', async () => {
+        await tab('Settings');
+        await click('Restart controller');
+        await confirm('Restart');
+        await pass(10_000);
+        expect(page()).toContain('Waiting to restart');
+    });
+
+    it.each([
+        { name: 'Status', path: STATUS },
+        { name: 'Settings', path: CONFIG },
+    ])('explains what doesn\'t load meanwhile: $name', async ({ name, path }) => {
+        restartStore.notice = { title: 'Restarting', message: '' };
+        answers[`GET ${path}`] = [{ lost: true }];
+        await tab(name);
+        expect(alerts()).toEqual([]);
+        restartStore.notice = null;
+        await pass();
+        expect(alerts()).toEqual([expect.stringContaining("Couldn't reach the controller")]);
+    });
+
+    it('doesn\'t reload the page over a network that\'s being typed', async () => {
+        await tab('Settings');
+        await openWifi('Attic');
+        board.version = 'v1.1.0';
+        await restarted();
+        expect(reload).not.toHaveBeenCalled();
+        expect(value(NETWORK)).toBe('Attic');
     });
 
     it.each([
@@ -491,6 +647,29 @@ describe('Firmware', () => {
         expect(value(INSTALL)).toBe('password2');
         expect(value(CURRENT)).toBe('');
         expect(value(NEW)).toBe('password3');
+    });
+
+    it('drops the passwords when changing them is cancelled', async () => {
+        await openFirmware();
+        await click('Change password');
+        await type(CURRENT, 'password1');
+        await type(NEW, 'password2');
+        await click('Cancel');
+        await click('Change password');
+        expect(value(CURRENT) + value(NEW)).toBe('');
+    });
+
+    it('doesn\'t ask again before a slow board has answered', async () => {
+        await openFirmware();
+        board.update = { state: 'running', size: 100, written: 30 };
+        await pass(5000);
+        answers[`GET ${UPDATE}`] = [{ after: 5000 }];
+        await pass(1000);
+        sent = [];
+        await pass(4000);
+        expect(sent.filter(({ request }) => request === `GET ${UPDATE}`)).toEqual([]);
+        await pass(2000);
+        expect(sent.length).toBeGreaterThan(0);
     });
 
     it('closes when its upload is in', async () => {

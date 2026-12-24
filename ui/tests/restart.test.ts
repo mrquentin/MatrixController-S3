@@ -262,6 +262,29 @@ describe('RestartStore', () => {
             expect(restartStore.pending).toBe(false);
         });
 
+        it('keeps saying so over a missed answer, until it\'s dismissed', async () => {
+            const board = new Board(100);
+            restartStore.expect({ ...NOTICE, failure }, { at: Date.now() });
+            await seconds(8);
+            board.away = [Date.now(), Date.now() + 5000];
+            for (let i = 0; i < 10; i++) {
+                await seconds(1);
+                expect(restartStore.phase).toBe('unchanged');
+            }
+            restartStore.dismiss();
+            expect(restartStore.phase).toBe('none');
+            board.asked = 0;
+            await seconds(10);
+            expect(board.asked).toBeLessThanOrEqual(1);
+        });
+
+        it('can\'t be dismissed before that', async () => {
+            new Board(100);
+            restartStore.expect({ ...NOTICE, failure }, { at: Date.now() });
+            restartStore.dismiss();
+            expect(restartStore.notice).not.toBeNull();
+        });
+
         it('follows a restart like any other', async () => {
             const board = new Board(100);
             restartStore.expect({ ...NOTICE, failure }, { at: Date.now() });

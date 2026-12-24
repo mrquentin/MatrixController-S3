@@ -1,4 +1,4 @@
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import type {ApiResponse} from '../src/lib/api';
 import {SettingsForm} from '../src/lib/services/form.svelte';
 
@@ -117,6 +117,51 @@ describe('SettingsForm', () => {
         expect(form.dirty || form.retry).toBe(false);
         form.restarted();
         expect(form.failure).toBeNull();
+    });
+
+    it('only calls a change lost if the board no longer has it', async () => {
+        // Something else that was saved later saved it as well. Another browser changed the timezone meanwhile
+        for (const change of [failed(500), failed()]) for (const lost of [false, true]) {
+            const form = open();
+            await saveBrightness(form, change, ok(withBrightness(100)));
+            form.restarted();
+            expect(form.failure).toBeNull();
+            form.sync({ ...withBrightness(lost ? 40 : 100), timezone: 'JST-9' });
+            expect(form.failure?.title).toBe(lost ? 'Your last change was lost' : undefined);
+        }
+    });
+
+    it('doesn\'t save after a restart until the board\'s values are read again', async () => {
+        const form = open();
+        const askedAt = Date.now() - 1;
+        await saveBrightness(form, failed(500), ok(withBrightness(100)));
+        form.restarted();
+        form.values!.debug = true;
+        const send = vi.fn(async () => saved);
+        const save = () => form.save(send, async () => ok({ ...old, debug: true }));
+        expect(await save()).toBe(false);
+        // From before the restart
+        form.sync(withBrightness(100), askedAt);
+        expect(await save()).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+        form.sync(old);
+        expect(await save()).toBe(true);
+        expect(send).toHaveBeenCalledWith({ ...old, debug: true });
+    });
+
+    it('forgets a failed save once there is nothing left to save', async () => {
+        const form = open();
+        await saveBrightness(form, failed(), failed());
+        form.sync(old);
+        expect(form.failure).not.toBeNull();
+        // It got there after all
+        form.sync(withBrightness(100));
+        expect(form.failure).toBeNull();
+        expect(form.retry).toBe(false);
+        // But the board still has to save this one
+        await saveBrightness(form, failed(500), ok(withBrightness(100)));
+        form.sync(withBrightness(100));
+        expect(form.retry).toBe(true);
     });
 
     it('drops other failures after a restart, and keeps what was typed', async () => {

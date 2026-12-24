@@ -1,7 +1,15 @@
+<script module lang="ts">
+    import {inOrder} from "$lib/order";
+
+    // Shared by every time this page is opened: a late answer from an earlier one is old
+    const wifiLoads = inOrder();
+    const updateLoads = inOrder();
+</script>
+
 <script lang="ts">
+    import {onMount} from "svelte";
     import {apiRequest, type ApiResponse} from "$lib/api";
     import {requestFailure, type Failure} from "$lib/failures";
-    import {inOrder} from "$lib/order";
     import type {ConfigState, OrientationMode, SystemConfig, UpdateStatus, WifiState} from "$lib/interfaces";
     import Alert from "$lib/Alert.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
@@ -41,8 +49,6 @@
     let confirmRestart = $state(false);
     let actionFailure = $state<Failure | null>(null);
 
-    const wifiLoads = inOrder();
-
     async function loadWifi() {
         const response = await wifiLoads(apiRequest<WifiState>(ENDPOINTS.WIFI));
         if (!response) return;
@@ -54,7 +60,6 @@
     let updateFailure = $state<Failure | null>(null);
     // When updateStatus was asked for
     let updateAsked: Moment = { at: 0 };
-    const updateLoads = inOrder();
 
     async function loadUpdate() {
         const asked = { at: Date.now(), uptime: firmwareStore.uptime };
@@ -79,6 +84,9 @@
         loadUpdate();
     });
 
+    // Another browser may have changed the settings. App.svelte loads them again after a restart
+    onMount(() => { reload(); });
+
     function show(page: typeof subpage) {
         subpage = page;
         actionFailure = null;
@@ -90,6 +98,8 @@
     async function restartWith(url: string, body: object | undefined, title: string, next: string, failed: string,
                                address?: string): Promise<boolean | null> {
         actionFailure = null;
+        // How the last one went no longer matters
+        restartStore.dismiss();
         // The outcome shows at the top, the buttons are at the bottom. The WiFi page sees to that itself
         if (subpage !== 'wifi') window.scrollTo({ top: 0 });
         const asked = { at: Date.now() };
