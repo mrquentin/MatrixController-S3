@@ -149,6 +149,24 @@ describe('SettingsForm', () => {
         expect(send).toHaveBeenCalledWith({ ...old, debug: true });
     });
 
+    it('goes by what the board has after a restart during a save', async () => {
+        const form = open();
+        form.values!.display.brightness = 100;
+        let finish!: (answer: ApiResponse<Settings>) => void;
+        const save = form.save(async () => failed(500), () => new Promise(resolve => finish = resolve));
+        await Promise.resolve();
+        form.restarted();
+        form.sync(old);
+        // The board didn't answer this one any more
+        finish(failed());
+        expect(await save).toBe(false);
+        expect(form.board).toEqual(old);
+        expect(form.values).toEqual(withBrightness(100));
+        expect(form.dirty).toBe(true);
+        expect(await form.save(async () => saved, async () => ok(withBrightness(100)))).toBe(true);
+        expect(form.dirty).toBe(false);
+    });
+
     it('forgets a failed save once there is nothing left to save', async () => {
         const form = open();
         await saveBrightness(form, failed(), failed());

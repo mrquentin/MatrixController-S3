@@ -45,13 +45,16 @@
         socketService.connect(ENDPOINTS.WEB_SOCKET);
     })
 
+    // Before any page loads something again, or its forms would take the answer for one from before the
+    // restart. The pages' own effects run ahead of this component's, but not of this kind
+    $effect.pre(() => {
+        if (restartStore.returns) untrack(() => forms.forEach(form => form.restarted()));
+    });
+
     // At first, and again after every restart
     $effect(() => {
-        const returns = restartStore.returns;
-        untrack(() => {
-            if (returns) forms.forEach(form => form.restarted());
-            loadConfig();
-        });
+        restartStore.returns;
+        untrack(() => { loadConfig(); });
     });
 
     function navigate(tab: string) {

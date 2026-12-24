@@ -40,7 +40,8 @@ export class SettingsForm<T extends object> {
     // The board restarted, and its values weren't read since. It may have lost some that this would send back
     outdated = $state(false);
 
-    private saving = false;
+    // The save under way, if any
+    private saving: object | null = null;
     // When the board last changed: values asked for before that may be old
     private changedAt = 0;
     // A change the board took but may not have saved
@@ -83,11 +84,13 @@ export class SettingsForm<T extends object> {
         const sent = copy(this.values);
         this.failure = null;
         this.retry = false;
-        this.saving = true;
+        const save = this.saving = {};
 
         const change = await send(sent);
         const applied = wasApplied(change) ? sent : undefined;
         const current = await read(change, applied);
+        // The board has restarted since, and what it has now is read instead. The edits are still there
+        if (this.saving !== save) return false;
         const board = current.data ?? applied;
         if (board) {
             // Applied: whatever differs from what was sent is a correction by the board
@@ -100,7 +103,7 @@ export class SettingsForm<T extends object> {
         const taken = applied || (change.status === undefined && JSON.stringify(sent) === JSON.stringify(current.data));
         if (!this.retry) this.unsaved = null;
         else if (taken && board) this.unsaved = { before: this.unsaved?.before ?? before, change: copy(board) };
-        this.saving = false;
+        this.saving = null;
         this.changedAt = Date.now();
         return !this.retry;
     }
@@ -113,7 +116,8 @@ export class SettingsForm<T extends object> {
 
     // The board is back with what it had saved. What that is shows once its values are read again
     restarted(): void {
-        if (this.saving || !this.values) return;
+        if (!this.values) return;
+        this.saving = null;
         this.failure = null;
         this.retry = false;
         this.outdated = true;

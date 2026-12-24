@@ -253,6 +253,20 @@ it('doesn\'t save after a restart until the settings are loaded again', async ()
     expect(value('input[type=range]')).toBe('100');
 });
 
+it('can save on an app\'s page after a restart, however little time passes between the two', async () => {
+    await openText();
+    // The fake clock otherwise stands still while the pages react
+    const time = vi.spyOn(Date, 'now');
+    let now = Date.now();
+    time.mockImplementation(() => ++now);
+    board.text.text = 'From before';
+    await restarted();
+    time.mockRestore();
+    expect(value(TEXT)).toBe('From before');
+    await type(TEXT, 'New');
+    expect(find<HTMLButtonElement>('button', 'Save').disabled).toBe(false);
+});
+
 it('shows what was saved when a newer load of the settings failed', async () => {
     await tab('Settings');
     await type('input[type=range]', '100');
