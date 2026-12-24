@@ -184,6 +184,7 @@ void loop() {
     releaseUpdate.checkWhenDue(now);
 
     if (updateScreen.draw(display, now)) {
+        frameStats.pause();
         delay(5);
         return;
     }

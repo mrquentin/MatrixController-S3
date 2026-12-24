@@ -14,6 +14,9 @@ const PAUSE_MS = 150;
 const RETRY_MS = 500;
 // The board drops connections that make no progress after 5 seconds too
 const TIMEOUT_MS = 5000;
+// Frames come several times a second. One lost answer is nothing to mention, but after this long
+// without a new frame, the last one no longer shows what the panel does
+const LATE_MS = 2000;
 
 /** Reads an answer of GET /api/system/panel: FrameMirror::Frame on the board */
 export function decodeFrame(data: ArrayBuffer): PanelFrame {
@@ -33,11 +36,25 @@ async function fetchFrame(signal: AbortSignal): Promise<PanelFrame> {
 }
 
 /** Asks the board for frames, one request at a time, until the returned function is called. Keeps
- *  trying after an error, so the picture comes back with the board. */
-export function watchPanel(onFrame: (frame: PanelFrame) => void, onError: (message: string) => void): () => void {
+ *  trying after an error, so the picture comes back with the board. onLate is called when frames
+ *  stay away, with the reason once it's known, until the next onFrame. */
+export function watchPanel(onFrame: (frame: PanelFrame) => void, onLate: (problem: string) => void): () => void {
     let stopped = false;
     let request: AbortController;
     let timer: ReturnType<typeof setTimeout>;
+    let lateTimer: ReturnType<typeof setTimeout>;
+    let late = false;
+    let problem = '';
+
+    function expectFrame() {
+        late = false;
+        problem = '';
+        clearTimeout(lateTimer);
+        lateTimer = setTimeout(() => {
+            late = true;
+            onLate(problem);
+        }, LATE_MS);
+    }
 
     async function poll() {
         request = new AbortController();
@@ -46,20 +63,26 @@ export function watchPanel(onFrame: (frame: PanelFrame) => void, onError: (messa
         let pause = PAUSE_MS;
         try {
             const frame = await fetchFrame(signal);
-            if (!stopped) onFrame(frame);
+            if (!stopped) {
+                expectFrame();
+                onFrame(frame);
+            }
         } catch (error) {
             pause = RETRY_MS;
             // fetch throws a TypeError without a connection, worded differently by every browser
             const unreachable = signal.aborted || error instanceof TypeError;
-            if (!stopped) onError(unreachable ? "The controller doesn't answer" : (error as Error).message);
+            problem = unreachable ? "The controller doesn't answer" : (error as Error).message;
+            if (late && !stopped) onLate(problem);
         }
         clearTimeout(timer);
         if (!stopped) timer = setTimeout(poll, pause);
     }
 
+    expectFrame();
     poll();
     return () => {
         stopped = true;
+        clearTimeout(lateTimer);
         clearTimeout(timer);
         request.abort();
     };

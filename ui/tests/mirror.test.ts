@@ -31,7 +31,7 @@ describe('decodeFrame', () => {
 describe('watchPanel', () => {
     const fetch = vi.fn();
     const onFrame = vi.fn();
-    const onError = vi.fn();
+    const onLate = vi.fn();
 
     // Never answers, but gives up when told to, like the real one
     const hang = (_: string, {signal}: RequestInit) =>
@@ -49,12 +49,12 @@ describe('watchPanel', () => {
     });
 
     it('asks a few times a second until stopped', async () => {
-        const stop = watchPanel(onFrame, onError);
+        const stop = watchPanel(onFrame, onLate);
         await vi.advanceTimersByTimeAsync(1000);
         expect(fetch).toHaveBeenCalledWith('/api/system/panel', expect.anything());
         expect(onFrame.mock.calls.length).toBeGreaterThanOrEqual(5);
         expect(onFrame.mock.calls.length).toBeLessThanOrEqual(8);
-        expect(onError).not.toHaveBeenCalled();
+        expect(onLate).not.toHaveBeenCalled();
 
         stop();
         fetch.mockClear();
@@ -64,42 +64,61 @@ describe('watchPanel', () => {
 
     it('waits for each answer before asking again', async () => {
         fetch.mockImplementation(hang);
-        const stop = watchPanel(onFrame, onError);
+        const stop = watchPanel(onFrame, onLate);
         await vi.advanceTimersByTimeAsync(4000);
         expect(fetch).toHaveBeenCalledTimes(1);
         stop();
     });
 
-    it('reports what went wrong and recovers', async () => {
-        fetch.mockResolvedValueOnce(new Response('{"result":"error","details":"Too many people are watching"}', {status: 503}));
+    it('mentions nothing about a lost answer or two', async () => {
+        fetch.mockResolvedValueOnce(new Response('{"result":"error","details":"No new picture yet"}', {status: 503}));
         fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-        fetch.mockResolvedValueOnce(new Response('oops'));
-        const stop = watchPanel(onFrame, onError);
-        await vi.advanceTimersByTimeAsync(1500);
-        expect(onError.mock.calls.flat()).toEqual([
-            'Too many people are watching', "The controller doesn't answer", "The controller's answer isn't a picture of the panel"
-        ]);
+        const stop = watchPanel(onFrame, onLate);
+        await vi.advanceTimersByTimeAsync(10_000);
         expect(onFrame).toHaveBeenCalled();
+        expect(onLate).not.toHaveBeenCalled();
         stop();
     });
 
-    it('gives up on a board that stopped answering, and asks again', async () => {
-        fetch.mockImplementationOnce(hang);
-        const stop = watchPanel(onFrame, onError);
-        await vi.advanceTimersByTimeAsync(5000);
-        expect(onError).toHaveBeenCalledWith("The controller doesn't answer");
-        await vi.advanceTimersByTimeAsync(500);
+    it.each([
+        ['is refused', async () => new Response('{"result":"error","details":"Too many people are watching"}', {status: 503}), 'Too many people are watching'],
+        ['is unreachable', async () => { throw new TypeError('Failed to fetch') }, "The controller doesn't answer"],
+        ['gets something else', async () => new Response('oops'), "The controller's answer isn't a picture of the panel"],
+    ])('says why there is no picture when it %s', async (_, answer, reason) => {
+        fetch.mockImplementation(answer);
+        const stop = watchPanel(onFrame, onLate);
+        await vi.advanceTimersByTimeAsync(1999);
+        expect(onLate).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(onLate).toHaveBeenLastCalledWith(reason);
+        stop();
+    });
+
+    it('notices within 2 seconds that the board is gone, and recovers', async () => {
+        const stop = watchPanel(onFrame, onLate);
+        await vi.advanceTimersByTimeAsync(0);
         expect(onFrame).toHaveBeenCalledTimes(1);
+        fetch.mockImplementationOnce(hang);
+        await vi.advanceTimersByTimeAsync(2000);
+        // Not known yet why: this answer may still come
+        expect(onLate.mock.calls).toEqual([['']]);
+        await vi.advanceTimersByTimeAsync(3150);
+        expect(onLate).toHaveBeenLastCalledWith("The controller doesn't answer");
+        await vi.advanceTimersByTimeAsync(500);
+        expect(onFrame).toHaveBeenCalledTimes(2);
+        onLate.mockClear();
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(onLate).not.toHaveBeenCalled();
         stop();
     });
 
     it('stays silent once stopped, even with an answer on its way', async () => {
         fetch.mockImplementation(hang);
-        const stop = watchPanel(onFrame, onError);
+        const stop = watchPanel(onFrame, onLate);
         stop();
         await vi.advanceTimersByTimeAsync(10_000);
         expect(fetch).toHaveBeenCalledTimes(1);
         expect(onFrame).not.toHaveBeenCalled();
-        expect(onError).not.toHaveBeenCalled();
+        expect(onLate).not.toHaveBeenCalled();
     });
 });

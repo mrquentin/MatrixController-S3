@@ -120,20 +120,21 @@ requested until it's opened, while the browser tab is hidden, or after it's clos
 - Each viewer uses about 1 Mbit/s of WiFi. Three can be sent a picture at the same moment; a further one
   is asked to try again, which the page does by itself.
 - The panel driver can't give its pixels back, so the firmware draws them a second time while somebody
-  watches: 49 KB of PSRAM, 123 KB at most with slow viewers, freed 3 seconds after the last request.
-  Each picture on its way also takes about 10 KB of internal memory for the network.
-  Without enough PSRAM there's no live view, and the panel carries on.
+  watches: 49 to 74 KB of PSRAM with one viewer, 123 KB at most with slow ones, freed once nobody has
+  asked for 3 seconds. Each picture on its way also takes about 10 KB of internal memory for the network.
+  Without enough memory the page says so instead of showing an old picture, and the panel carries on.
 - The picture is always the right way up and in full colour, whatever the panel's orientation and brightness.
 - Update progress and "Update failed" show like any other screen, but pictures come slower while the
   board writes to its flash. "Restarting..." stays until the board goes away; the page then dims the last
-  picture and picks up again when the board is back on the network, usually at the screen with its address.
+  picture, as it does after 2 seconds without a new one, and picks up again when the board is back on
+  the network, usually at the screen with its address.
 - A screen drawn only once ("Restarting...", "Update failed") can't be shown if the live view was opened
   after it: the page waits for the next picture.
 - The test pattern, the WiFi connection screens and setup mode are never mirrored: the web UI isn't
   running then. So the setup network's password can't be read this way.
 
-The Status page also shows the frame rate and the longest time between two frames over the last 5
-seconds, next to the memory figures. The apps are drawn 62 times a second at most.
+The Status page also shows the frame rate and the longest time between two frames, measured
+over 5 seconds at a time, next to the memory figures. The apps are drawn 62 times a second at most.
 
 ## Android app
 

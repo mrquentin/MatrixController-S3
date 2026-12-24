@@ -16,13 +16,15 @@ public:
     static constexpr uint32_t WindowMs = 5000;
 
     struct Figures {
-        /// 0 until the first window is complete, and while no frames are drawn (e.g. during an update)
+        /// 0 until the first window is complete, and while no frames are drawn
         float framesPerSecond;
         uint32_t slowestMs;
     };
 
     /// Counts a frame that starts now (millis()).
     void frame(uint32_t now);
+    /// Another screen is shown, such as an update's: the time until the next frame() isn't a slow frame.
+    void pause();
     [[nodiscard]] Figures read(uint32_t now) const;
 
 private:
@@ -33,8 +35,7 @@ private:
 
     std::atomic<uint32_t> _lastFrameMs{0};
     // Of the last complete window
-    std::atomic<float> _framesPerSecond{0};
-    std::atomic<uint32_t> _slowestMs{0};
+    std::atomic<Figures> _figures{Figures{0, 0}};
 };
 
 #endif

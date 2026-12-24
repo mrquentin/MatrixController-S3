@@ -51,14 +51,26 @@ void test_another_screen_is_not_a_slow_frame() {
     FrameStats stats;
     stats.frame(0);
     uint32_t now = drawFor(stats, 0, FrameStats::WindowMs, 20);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f, stats.read(now).framesPerSecond);
     // During an update no frames are counted, so the old rate would be wrong
-    TEST_ASSERT_EQUAL_FLOAT(0, stats.read(now + FrameStats::WindowMs + 1).framesPerSecond);
-    now += 30000;
+    stats.pause();
+    TEST_ASSERT_EQUAL_FLOAT(0, stats.read(now + 1).framesPerSecond);
+    now += 2000;
     stats.frame(now);
     TEST_ASSERT_EQUAL_FLOAT(0, stats.read(now).framesPerSecond);
     now = drawFor(stats, now, FrameStats::WindowMs, 25);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 40.0f, stats.read(now).framesPerSecond);
     TEST_ASSERT_EQUAL(25, stats.read(now).slowestMs);
+}
+
+void test_a_long_stall_is_a_slow_frame() {
+    FrameStats stats;
+    stats.frame(0);
+    uint32_t now = drawFor(stats, 0, FrameStats::WindowMs, 20);
+    // Nothing recent to report while it lasts
+    TEST_ASSERT_EQUAL_FLOAT(0, stats.read(now + FrameStats::WindowMs + 1).framesPerSecond);
+    stats.frame(now += 8000);
+    TEST_ASSERT_EQUAL(8000, stats.read(now).slowestMs);
 }
 
 void test_reading_while_the_loop_draws_a_newer_frame() {
@@ -74,6 +86,7 @@ int main() {
     RUN_TEST(test_rate_and_slowest_frame);
     RUN_TEST(test_millis_rollover);
     RUN_TEST(test_another_screen_is_not_a_slow_frame);
+    RUN_TEST(test_a_long_stall_is_a_slow_frame);
     RUN_TEST(test_reading_while_the_loop_draws_a_newer_frame);
     return UNITY_END();
 }

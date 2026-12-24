@@ -1,6 +1,7 @@
 #include <unity.h>
 #include <atomic>
 #include <cstdlib>
+#include <new>
 #include <thread>
 #include <vector>
 #include "display/FrameMirror.h"
@@ -8,6 +9,7 @@
 namespace {
     int allocations = 0;
     bool memoryLeft = true;
+    std::atomic<bool> newFails{false};
 
     void* allocate(const size_t bytes) {
         if (!memoryLeft) return nullptr;
@@ -37,6 +39,15 @@ namespace {
         drawFrame(mirror, color, now);
     }
 }
+
+// What shared_ptr allocates its reference count with
+void* operator new(const size_t bytes) {
+    void* memory = newFails ? nullptr : std::malloc(bytes);
+    if (!memory) throw std::bad_alloc();
+    return memory;
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, size_t) noexcept { std::free(memory); }
 
 void setUp() {
     allocations = 0;
@@ -170,11 +181,38 @@ void test_running_out_of_memory() {
     const auto latest = mirror.request(49).frame;
     TEST_ASSERT_TRUE(allPixels(*latest, Colors::Green));
 
-    // Running out later keeps the last frame
+    // Running out later: the last frame would pass for the current one
+    auto held = mirror.request(50).frame;
     memoryLeft = false;
     drawFrame(mirror, Colors::Blue, 64);
     drawFrame(mirror, Colors::Red, 80);
-    TEST_ASSERT_TRUE(allPixels(*mirror.request(81).frame, Colors::Blue));
+    TEST_ASSERT_EQUAL_STRING("Not enough memory for the live view", mirror.request(81).problem);
+    TEST_ASSERT_TRUE(allPixels(*held, Colors::Green));
+    held.reset();
+
+    memoryLeft = true;
+    mirror.present(96);
+    drawFrame(mirror, Colors::White, 112);
+    TEST_ASSERT_TRUE(allPixels(*mirror.request(113).frame, Colors::White));
+}
+
+void test_running_out_of_memory_for_bookkeeping() {
+    FrameMirror mirror(allocate);
+    mirror.request(0);
+    newFails = true;
+    mirror.present(0);
+    newFails = false;
+    TEST_ASSERT_EQUAL_STRING("Not enough memory for the live view", mirror.request(1).problem);
+
+    mirror.present(16);
+    drawFrame(mirror, Colors::Green, 32);
+    newFails = true;
+    for (int i = 0; i <= FrameMirror::MaxSending; ++i) {
+        TEST_ASSERT_EQUAL_STRING("Not enough memory for the live view", mirror.request(33).problem);
+    }
+    newFails = false;
+    // None of those count as viewers
+    TEST_ASSERT_TRUE(allPixels(*mirror.request(34).frame, Colors::Green));
 }
 
 void test_frames_do_not_tear_between_tasks() {
@@ -212,6 +250,7 @@ int main() {
     RUN_TEST(test_memory_is_given_back_when_nobody_watches);
     RUN_TEST(test_watching_across_the_millis_rollover);
     RUN_TEST(test_running_out_of_memory);
+    RUN_TEST(test_running_out_of_memory_for_bookkeeping);
     RUN_TEST(test_frames_do_not_tear_between_tasks);
     return UNITY_END();
 }

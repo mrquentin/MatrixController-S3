@@ -3,6 +3,10 @@
 #include <cstdlib>
 #include <new>
 
+namespace {
+    constexpr auto NoMemory = "Not enough memory for the live view";
+}
+
 void FrameMirror::present(const uint32_t now) {
     if (!_watched) return;
     {
@@ -36,16 +40,27 @@ FrameMirror::Answer FrameMirror::request(const uint32_t now) {
     _lastRequestMs = now;
     _watched = true;
 
-    if (!_latest) return {nullptr, _outOfMemory ? "Not enough memory for the live view" : "The panel hasn't drawn a new picture yet"};
+    // Also when there is a latest frame: without memory for a newer one it would pass for the current picture
+    if (_outOfMemory) return {nullptr, NoMemory};
+    if (!_latest) return {nullptr, "The panel hasn't drawn a new picture yet"};
     if (_sending >= MaxSending) return {nullptr, "Too many people are watching"};
     ++_sending;
-    // Counts the viewer until it's done or gone, whichever way the web server drops the answer
-    return {{_latest.get(), [this, frame = _latest](const Frame*) { --_sending; }}, nullptr};
+    try {
+        // Counts the viewer until it's done or gone, whichever way the web server drops the answer
+        return {{_latest.get(), [this, frame = _latest](const Frame*) { --_sending; }}, nullptr};
+    } catch (const std::bad_alloc&) {
+        // No room for the shared_ptr's own bookkeeping. It has already uncounted the viewer
+        return {nullptr, NoMemory};
+    }
 }
 
 std::shared_ptr<FrameMirror::Frame> FrameMirror::allocate() const {
     void* memory = _allocate(sizeof(Frame));
     if (!memory) return nullptr;
     // Starts out black, so nothing else that was in this memory can reach a browser
-    return {new (memory) Frame, [](Frame* frame) { std::free(frame); }};
+    try {
+        return {new (memory) Frame, [](Frame* frame) { std::free(frame); }};
+    } catch (const std::bad_alloc&) {
+        return nullptr;  // The shared_ptr has already freed the frame
+    }
 }
