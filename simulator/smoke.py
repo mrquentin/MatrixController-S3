@@ -15,6 +15,8 @@ with sync_playwright() as playwright:
     page = browser.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    # Standalone means standalone: not even an attempt at a request
+    page.on("request", lambda request: request.url.startswith(("file:", "blob:", "data:")) or errors.append(request.url))
     page.context.set_offline(True)
     page.set_default_timeout(5000)
     page.goto((dist / "index.html").as_uri())
@@ -27,6 +29,8 @@ with sync_playwright() as playwright:
     def changed(previous):
         page.wait_for_function("last => document.querySelector('canvas').toDataURL() !== last", arg=previous)
 
+    page.get_by_text("This browser, not a board").wait_for()
+    assert not page.get_by_text("Live view").count()
     button("Pause").click()
     assert page.locator("aside svg").first.bounding_box()["width"] < 40
     clock = frame()

@@ -15,6 +15,7 @@
 #include "apps/F1App.h"
 #include "apps/TextApp.h"
 #include "apps/WeatherApp.h"
+#include "display/FrameStats.h"
 #include "display/Hub75Display.h"
 #include "display/TestPattern.h"
 #include "display/Text.h"
@@ -29,6 +30,7 @@
 #include "ota/UpdateScreen.h"
 #include "sensors/AutoOrientation.h"
 #include "web/Api.h"
+#include "web/MirrorRoutes.h"
 #include "web/WebUi.h"
 
 AsyncWebServer server(80);
@@ -42,6 +44,7 @@ ReleaseUpdate releaseUpdate(firmwareUpdate);
 UpdateScreen updateScreen(firmwareUpdate);
 AutoOrientation autoOrientation;
 Hub75Display display;
+FrameStats frameStats;
 WifiSetup wifiSetup(server, systemManager);
 
 TextApp textApp;
@@ -85,7 +88,8 @@ namespace {
 
         allowCrossOrigin(server);
         addWebUiRoutes(server);
-        addSystemRoutes(server, systemManager, config, autoOrientation);
+        addSystemRoutes(server, systemManager, config, autoOrientation, frameStats);
+        addMirrorRoutes(server, display.mirror());
         addAppRoutes(server, appManager);
         addWifiRoutes(server, systemManager);
         addUpdateRoutes(server, firmwareUpdate, networkUpload, releaseUpdate);
@@ -192,6 +196,7 @@ void loop() {
         return;
     }
     lastFrameMs = now;
+    frameStats.frame(now);
 
     if (now - setupDoneMs < AddressScreenDurationMs) {
         drawAddressScreen();

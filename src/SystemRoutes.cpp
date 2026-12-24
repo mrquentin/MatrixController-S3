@@ -5,10 +5,14 @@
 #include "ota/FirmwareUpdate.h"
 #include "web/Api.h"
 
-void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& config, const AutoOrientation& orientation) {
-    server.on("/api/system/status", HTTP_GET, [&system, &orientation](AsyncWebServerRequest* request) {
+void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& config, const AutoOrientation& orientation,
+                     const FrameStats& frames) {
+    server.on("/api/system/status", HTTP_GET, [&system, &orientation, &frames](AsyncWebServerRequest* request) {
         JsonDocument doc;
         system.describe(doc.to<JsonObject>());
+        const FrameStats::Figures figures = frames.read(millis());
+        doc["frameRate"] = figures.framesPerSecond;
+        doc["slowestFrameMs"] = figures.slowestMs;
         doc["firmwareVersion"] = FirmwareUpdate::version();
         orientation.describe(doc["orientation"].to<JsonObject>());
         sendJson(request, doc);

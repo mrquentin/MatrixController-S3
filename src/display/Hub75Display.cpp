@@ -35,7 +35,9 @@ namespace {
     }
 }
 
-Hub75Display::Hub75Display() = default;
+// The mirror only gets PSRAM: internal memory is short, and WiFi and the panel need it
+Hub75Display::Hub75Display()
+    : _mirror([](const size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }) {}
 
 // Defined here because MatrixPanel_I2S_DMA is only a complete type in this file
 Hub75Display::~Hub75Display() = default;
@@ -83,6 +85,7 @@ uint16_t Hub75Display::height() const {
 
 void Hub75Display::setPixel(const int16_t x, const int16_t y, const Color color) {
     if (!_panel || x < 0 || y < 0 || x >= PanelWidth || y >= PanelHeight) return;
+    _mirror.setPixel(x, y, color);
     if (_orientation == Orientation::UpsideDown) {
         _panel->drawPixelRGB888(PanelWidth - 1 - x, PanelHeight - 1 - y, color.r, color.g, color.b);
     } else {
@@ -92,6 +95,7 @@ void Hub75Display::setPixel(const int16_t x, const int16_t y, const Color color)
 
 void Hub75Display::fill(const Color color) {
     if (!_panel) return;
+    _mirror.fill(color);
     _panel->fillScreenRGB888(color.r, color.g, color.b);
 }
 
@@ -101,6 +105,7 @@ void Hub75Display::fillRect(const int16_t x, const int16_t y, const int16_t w, c
     // The driver's fast rect fill doesn't handle empty or off-screen rects
     const Span span = clip(x, y, w, h);
     if (span.empty()) return;
+    _mirror.fillRect(span.x0, span.y0, span.x1, span.y1, color);
 
     const int32_t left = _orientation == Orientation::UpsideDown ? PanelWidth - span.x1 : span.x0;
     const int32_t top = _orientation == Orientation::UpsideDown ? PanelHeight - span.y1 : span.y0;
@@ -119,6 +124,8 @@ void Hub75Display::setOrientation(const Orientation orientation) {
 }
 
 void Hub75Display::present() {
-    // flipDMABuffer is ignored by the driver when double buffering is off
-    if (_panel) _panel->flipDMABuffer();
+    if (!_panel) return;
+    // Ignored by the driver when double buffering is off
+    _panel->flipDMABuffer();
+    _mirror.present(millis());
 }

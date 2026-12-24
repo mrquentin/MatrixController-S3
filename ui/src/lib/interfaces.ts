@@ -6,6 +6,10 @@ export interface SystemStatus {
     memoryMinFreeHeap: number;
     psramFree: number;
     psramSize: number;
+    // 0 until measured, and while the apps aren't drawing (e.g. during an update)
+    frameRate: number;
+    // Longest time between two frames in the last few seconds
+    slowestFrameMs: number;
     wifiConnected: boolean;
     // The rest of wifi* only while connected
     wifiChannel?: number;

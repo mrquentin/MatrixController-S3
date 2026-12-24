@@ -1,5 +1,6 @@
 export const ENDPOINTS = {
     SYSTEM_STATUS:    '/api/system/status',
+    PANEL:            '/api/system/panel',
     SYSTEM_CONFIG:    '/api/system/config',
     WIFI:             '/api/system/wifi',
     WIFI_SCAN:        '/api/system/wifi/scan',

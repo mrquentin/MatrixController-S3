@@ -45,7 +45,18 @@ Saving settings can fail because the file can't be opened, which is shown as an 
 storage is full. The firmware doesn't notice the second: it reports success, but the file is left
 empty. Reloading the page restores what was really saved, so every setting is then back to its default.
 
-WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board.
+WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board. The frame rate,
+render time and memory below the picture are this browser's, and say nothing about a board's.
+
+To see a real panel next to the simulated one, give the development server the board's address. It
+passes on the picture and nothing else, so the simulator can't change the board:
+
+```sh
+VITE_BOARD=http://matrixcontroller.local npm run simulator
+```
+
+In PowerShell, run `$env:VITE_BOARD = 'http://matrixcontroller.local'` first. The standalone file has
+no live view and makes no network requests.
 
 `simulator/build.py` refuses another Emscripten version and fetches the ArduinoJson version pinned in
 `platformio.ini`. The apps are compiled against the real headers in `include/`, so a changed
@@ -97,6 +108,32 @@ The controller looks for new releases by itself twice a day and flags them there
 The picture follows the board's accelerometer, so the panel can hang either way up (landscape only).
 Settings → Panel → Orientation can fix it upright or flipped instead; Status → Orientation shows the
 sensor's readings.
+
+## Watching the panel from the web UI
+
+Status → Live view → Show displays what the panel shows now, about five times a second. Nothing is
+requested until it's opened, while the browser tab is hidden, or after it's closed.
+
+- The picture is `GET /api/system/panel`: width and height (16-bit, little-endian), then red, green and
+  blue bytes row by row, 24,580 bytes in all. It's read-only. Without a picture to give, the answer is 503
+  with the reason as JSON.
+- Each viewer uses about 1 Mbit/s of WiFi. Three can be sent a picture at the same moment; a further one
+  is asked to try again, which the page does by itself.
+- The panel driver can't give its pixels back, so the firmware draws them a second time while somebody
+  watches: 49 KB of PSRAM, 123 KB at most with slow viewers, freed 3 seconds after the last request.
+  Each picture on its way also takes about 10 KB of internal memory for the network.
+  Without enough PSRAM there's no live view, and the panel carries on.
+- The picture is always the right way up and in full colour, whatever the panel's orientation and brightness.
+- Update progress and "Update failed" show like any other screen, but pictures come slower while the
+  board writes to its flash. "Restarting..." stays until the board goes away; the page then dims the last
+  picture and picks up again when the board is back on the network, usually at the screen with its address.
+- A screen drawn only once ("Restarting...", "Update failed") can't be shown if the live view was opened
+  after it: the page waits for the next picture.
+- The test pattern, the WiFi connection screens and setup mode are never mirrored: the web UI isn't
+  running then. So the setup network's password can't be read this way.
+
+The Status page also shows the frame rate and the longest time between two frames over the last 5
+seconds, next to the memory figures. The apps are drawn 62 times a second at most.
 
 ## Android app
 

@@ -6,6 +6,7 @@
 #include <memory>
 #include "display/IDisplay.h"
 #include "display/DisplayConfig.h"
+#include "display/FrameMirror.h"
 #include "display/Orientation.h"
 
 class MatrixPanel_I2S_DMA;
@@ -42,8 +43,13 @@ public:
     /// apps don't notice; redraw the whole frame afterwards.
     void setOrientation(Orientation orientation);
 
+    /// What the panel shows, for the web UI. Always the right way up, whichever way the panel hangs,
+    /// and in the colours as drawn: brightness isn't applied.
+    [[nodiscard]] FrameMirror& mirror() { return _mirror; }
+
 private:
     std::unique_ptr<MatrixPanel_I2S_DMA> _panel;
+    FrameMirror _mirror;
     DisplayConfig _config;
     Orientation _orientation = Orientation::Upright;
 };

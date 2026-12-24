@@ -3,6 +3,9 @@
     import Apps from '$lib/Apps.svelte'
     import {active, screen} from './bridge'
     import Faults from './Faults.svelte'
+    import BrowserStats from './BrowserStats.svelte'
+    import {measured} from './stats.svelte'
+    import PanelMirror from '$lib/PanelMirror.svelte'
 
     let canvas: HTMLCanvasElement
     let paused = $state(false)
@@ -20,7 +23,7 @@
     let elapsed = 0
 
     onMount(() => {
-        const draw = screen(canvas)
+        const draw = measured(screen(canvas))
         const start = Date.now()
         let last = performance.now()
         let id: number
@@ -108,7 +111,10 @@
             </div>
         {/if}
         <Faults/>
+        <BrowserStats/>
         <p>128 × 64 LEDs · Browser time · Settings saved on this device</p>
+        <!-- Only on the development server with a board address (see vite.config.ts): the built file never uses the network -->
+        {#if import.meta.env.DEV && import.meta.env.VITE_BOARD}<PanelMirror title="Real panel at {import.meta.env.VITE_BOARD}"/>{/if}
     </section>
     <aside><Apps config={null}/></aside>
 </main>
