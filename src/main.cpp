@@ -83,7 +83,6 @@ namespace {
         networkUpload.onProgress([] { updateScreen.drawProgress(display); });
         networkUpload.begin();
 
-        allowCrossOrigin(server);
         addWebUiRoutes(server);
         addSystemRoutes(server, systemManager, config, autoOrientation);
         addAppRoutes(server, appManager);
@@ -131,6 +130,8 @@ void setup() {
         delay(TestPatternDurationMs);
     }
 
+    // Before either mode adds its routes
+    refuseForeignPages(server);
     if (setupMode) {
         wifiSetup.beginSetupMode(display);
         server.begin();

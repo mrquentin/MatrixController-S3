@@ -13,8 +13,9 @@ void sendJson(AsyncWebServerRequest* request, const JsonDocument& doc, int statu
 void sendOk(AsyncWebServerRequest* request, int status = 200);
 void sendError(AsyncWebServerRequest* request, int status, const char* details);
 
-/// Lets the web UI's development server (another origin) call the API. Takes the server's not-found
-/// handler, which answers the browsers' preflight requests.
-void allowCrossOrigin(AsyncWebServer& server);
+/// Refuses every request that could change something when it comes from another site's page: the API has
+/// no login, so any page opened on the home network could otherwise use it. Covers all routes, but only
+/// those added after it, since the first handler that wants a request gets it. Call it before any other.
+void refuseForeignPages(AsyncWebServer& server);
 
 #endif
