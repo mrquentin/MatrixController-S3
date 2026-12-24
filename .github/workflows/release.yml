@@ -44,7 +44,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          # The oldest that semantic-release 26 runs on. Just 26 may pick an older one from the runner
+          node-version: ^26.13.0
           cache: npm
           cache-dependency-path: |
             package-lock.json
