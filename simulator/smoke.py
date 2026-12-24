@@ -283,6 +283,15 @@ with sync_playwright() as playwright:
                                ("qrcodegen.c", "QR Code generator", "dealings in the Software.")):
         text = words((encoder / source).read_text(encoding="utf-8"))
         assert text[text.index(start):text.index(end) + len(end)] in shown, f"The page lacks the notice in {source}"
+    # As in an editor's file viewer, where the page may not use the browser's storage
+    viewer = browser.new_page()
+    viewer.on("pageerror", lambda error: errors.append(str(error)))
+    viewer.set_content('<iframe sandbox="allow-scripts"></iframe>')
+    viewer.locator("iframe").evaluate("(frame, html) => frame.srcdoc = html", (dist / "index.html").read_text(encoding="utf-8"))
+    boxed = viewer.frame_locator("iframe")
+    boxed.get_by_text("this viewer blocks storage").wait_for()
+    boxed.get_by_role("button", name="Show Weather on the panel", exact=True).click(timeout=5000)
+    boxed.get_by_label("Sample weather").wait_for(timeout=5000)
     assert not errors, errors
     browser.close()
     print("Passed clock, weather, F1 sessions and playback, scrolling text, clips, persistence, faults, orientation, restarts, setup mode and licences")

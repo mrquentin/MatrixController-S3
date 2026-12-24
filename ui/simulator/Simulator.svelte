@@ -3,7 +3,7 @@
     import Apps from '$lib/Apps.svelte'
     import Alert from '$lib/Alert.svelte'
     import BoardControls from './BoardControls.svelte'
-    import {active, screen} from './bridge'
+    import {active, keepsSettings, screen} from './bridge'
     import F1Sessions, {playback} from './F1Sessions.svelte'
     import Licences from './Licences.svelte'
     import Faults from './Faults.svelte'
@@ -105,7 +105,7 @@
         <BoardControls bind:flipped/>
         <Faults/>
         <BrowserStats/>
-        <p>128 × 64 LEDs · Browser time · Settings saved on this device</p>
+        <p>128 × 64 LEDs · Browser time · {keepsSettings ? 'Settings saved on this device' : 'Settings are lost on reload: this viewer blocks storage'}</p>
         <!-- Only on the development server with a board address (see vite.config.ts): the built file never uses the network -->
         {#if import.meta.env.DEV && import.meta.env.VITE_BOARD}<p>Real panel at {import.meta.env.VITE_BOARD}</p><PanelMirror/>{/if}
         <Licences/>

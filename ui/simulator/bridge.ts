@@ -10,6 +10,8 @@ import {player, type Recording} from './recording'
 let matrix: Awaited<ReturnType<typeof createMatrix>>
 export const active = writable('')
 const key = 'matrix.simulator.apps.v1'
+/** False when the page may not use the browser's storage, as in the file viewers of some editors: even looking at it throws. */
+export let keepsSettings = true
 const initial = {active: 'clock', apps: {weather: {city: 'Montreal'}, f1: {host: 'simulator'}}}
 
 function call(action: string, body: unknown = {}) {
@@ -24,7 +26,13 @@ function describe(): AppsState & {width: number, height: number} {
 
 export async function initialize() {
     matrix = await createMatrix()
-    matrix.ccall('initPanel', null, ['string'], [localStorage.getItem(key) ?? JSON.stringify(initial)])
+    let saved: string | null = null
+    try {
+        saved = localStorage.getItem(key)
+    } catch {
+        keepsSettings = false
+    }
+    matrix.ccall('initPanel', null, ['string'], [saved ?? JSON.stringify(initial)])
     const state = describe()
     active.set(state.active ?? '')
 }
@@ -73,7 +81,7 @@ export async function apiRequest<T>(url: string, method = 'GET', body?: unknown)
         try {
             const data = call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body)
             // Not after an error: another tab may have saved something newer meanwhile
-            localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
+            if (keepsSettings) localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
             return {data, error: null}
         } finally {
             // Also after an error: a change that couldn't be saved still applies until the next load
