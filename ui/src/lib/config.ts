@@ -1,3 +1,5 @@
+import type {StorageStatus} from "$lib/interfaces";
+
 export const ENDPOINTS = {
     SYSTEM_STATUS:    '/api/system/status',
     SYSTEM_CONFIG:    '/api/system/config',
@@ -32,5 +34,36 @@ export const TIMEZONES = [
     {label: 'Tokyo (JST)', value: 'JST-9'},
     {label: 'Sydney (AEST/AEDT)', value: 'AEST-10AEDT,M10.1.0,M4.1.0/3'},
 ];
+
+// What's wrong with the board's storage and how to get it working again. See "Settings storage" in README.md
+export const STORAGE_PROBLEMS: Record<Exclude<StorageStatus, 'ok'>, {title: string, message: string}> = {
+    badFile: {
+        title: 'Some settings were reset',
+        message: 'A settings file couldn\'t be read, so the settings in it are back to their defaults. The unreadable file '
+            + 'is kept on the controller. Check your settings and apps, and set them again.',
+    },
+    incomplete: {
+        title: 'A files upload didn\'t finish',
+        message: 'Saved settings may be gone after the next restart. Run the upload again from PlatformIO, '
+            + 'or change and save one setting under Settings and one in an app.',
+    },
+    damaged: {
+        title: 'Settings can\'t be read or saved',
+        message: 'The files on the controller can\'t be opened, so changes are lost at the next restart. Restart the controller first. If this '
+            + 'stays, run "pio run -t uploadfs" over USB or "pio run -e ota -t uploadfs" over WiFi. That resets the '
+            + 'panel and app settings; the WiFi network and update password are kept.',
+    },
+    unavailable: {
+        title: 'Settings can\'t be read or saved',
+        message: 'The storage can\'t be opened, so changes are lost at the next restart. Restart the controller first. '
+            + 'If this stays, run "pio run -t uploadfs" over USB or "pio run -e ota -t uploadfs" over WiFi. That resets the '
+            + 'panel and app settings; the WiFi network and update password are kept. If that doesn\'t help either, flash the '
+            + 'firmware again over USB with "pio run -t upload".',
+    },
+    replacing: {
+        title: 'The files are being replaced',
+        message: 'Changes can\'t be saved until the controller has restarted.',
+    },
+};
 
 export const ORIENTATION_LABELS = { auto: 'Auto', upright: 'Upright', upsideDown: 'Flipped' } as const;

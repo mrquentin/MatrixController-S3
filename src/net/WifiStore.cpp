@@ -17,14 +17,17 @@ namespace WifiStore {
         return {Nvs::read(Space, "ssid"), Nvs::read(Space, "password")};
     }
 
-    void save(const WifiCredentials& credentials) {
-        Nvs::write(Space, "ssid", credentials.ssid);
-        Nvs::write(Space, "password", credentials.password);
+    bool save(const WifiCredentials& credentials) {
+        const std::string previousSsid = Nvs::read(Space, "ssid");
+        if (!Nvs::write(Space, "ssid", credentials.ssid)) return false;
+        if (Nvs::write(Space, "password", credentials.password)) return true;
+        // The new name with the old password joins nothing: go back to the network saved before
+        Nvs::write(Space, "ssid", previousSsid);
+        return false;
     }
 
-    void clear() {
-        Nvs::remove(Space, "ssid");
-        Nvs::remove(Space, "password");
+    bool clear() {
+        return Nvs::remove(Space, "ssid") && Nvs::remove(Space, "password");
     }
 
     std::string setupSsid() {

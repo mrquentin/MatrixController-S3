@@ -389,7 +389,7 @@
     {/if}
 
     {#if installError || (status.state === 'failed' && status.error)}
-        <Alert title="Update not installed" message="{installError ?? status.error}. {!installError && status.files
+        <Alert title="Update not installed" message="{installError ?? status.error}. {!installError && status.files && status.written > 0
             ? 'The file system was only partly written: upload it again from PlatformIO.'
             : `The controller carries on with version ${status.version}.`}"/>
     {/if}

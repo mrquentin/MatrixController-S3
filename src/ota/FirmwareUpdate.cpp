@@ -111,11 +111,10 @@ namespace {
 
 uint32_t FirmwareUpdate::claim(const UpdateSource source, const size_t size, const bool files) {
     // Not while another update runs, nor after one installed: the board is about to restart
-    State current = _state;
-    do {
-        if (current == State::Running || current == State::Installed) return 0;
-    } while (!_state.compare_exchange_weak(current, State::Running));
+    if (!canStart()) return 0;
 
+    // No longer failed either, or the panel would show the new attempt as a failure
+    _state = State::Idle;
     _source = source;
     _files = files;
     _written = 0;
@@ -125,6 +124,9 @@ uint32_t FirmwareUpdate::claim(const UpdateSource source, const size_t size, con
     uint32_t attempt = _attempt + 1;
     if (attempt == 0) attempt = 1;
     _attempt = attempt;
+    // Last: until then, isRunning() must not take the previous attempt for this one. Its connection
+    // may only drop now, and would cancel this update
+    _state = State::Running;
     LOGF("Update: %s started, %u bytes\n", sourceName(source), static_cast<unsigned>(size));
 
     // Receiving an update shows this firmware works. Accepting it now also means a rollback
@@ -138,6 +140,7 @@ FirmwareUpdate::Start FirmwareUpdate::begin(const UpdateSource source, const siz
     if (!slot) return {0, "No app slot to install into"};
     if (size > slot->size) return {0, "Too large for the app slot"};
 
+    const auto starting = holdStarts();
     const uint32_t attempt = claim(source, size, false);
     if (attempt == 0) return {0, "Another update is running"};
     _headLength = 0;
@@ -231,8 +234,8 @@ void FirmwareUpdate::installed() {
 }
 
 void FirmwareUpdate::fail(const char* reason) {
-    // ArduinoOTA has stopped writing by the time it reports an error, so this only ever ends
-    // our own writes
+    // ArduinoOTA is done with Update by the time complete() is called, so this only ever ends our own
+    // writes
     if (Update.isRunning()) Update.abort();
     strlcpy(_error, reason, sizeof(_error));
     LOGF("Update: failed, %s\n", reason);

@@ -126,7 +126,11 @@ void CaptivePortal::addRoutes() {
             return;
         }
 
-        WifiStore::save(credentials);
+        if (!WifiStore::save(credentials)) {
+            request->send(500, "text/html", messagePage("Not saved",
+                "The Matrix Controller couldn't save the network. <a href=\"/\">Try again</a>"));
+            return;
+        }
         LOGF("WiFi credentials saved for \"%s\"\n", credentials.ssid.c_str());
         request->send(200, "text/html", messagePage("Saved",
             "The Matrix Controller restarts and joins <b>" + escapeHtml(credentials.ssid.c_str()) +

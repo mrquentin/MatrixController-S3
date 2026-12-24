@@ -62,9 +62,7 @@ namespace UpdatePassword {
     }
 
     bool set(const std::string& password) {
-        if (!isValid(password)) return false;
-        Nvs::write(Space, HashKey, md5Hex(password));
-        return true;
+        return isValid(password) && Nvs::write(Space, HashKey, md5Hex(password));
     }
 
     bool isValid(const std::string& password) {

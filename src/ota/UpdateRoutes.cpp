@@ -141,7 +141,10 @@ void addUpdateRoutes(AsyncWebServer& server, FirmwareUpdate& update, NetworkUplo
             }
         }
 
-        UpdatePassword::set(password);
+        if (!UpdatePassword::set(password)) {
+            sendError(request, 500, "Couldn't save the password, try again");
+            return;
+        }
         networkUpload.passwordChanged();
         sendOk(request);
     });
