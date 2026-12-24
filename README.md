@@ -51,7 +51,7 @@ Saving settings can fail because the file can't be opened or because the storage
 Reloading the page restores what was really saved, so such a change is then gone.
 **Restart** doesn't: the page's apps keep running with their settings, faults, F1 session or recording, while
 the board starts.
-Starting makes no requests, and the orientation setting is always saved.
+Starting makes no requests. The orientation setting never shows a failed save, and is Auto again after reloading.
 
 OTA, the web server, electrical brightness and HUB75 timing require a board. The frame rate,
 render time and memory below the picture are this browser's, and say nothing about a board's.
