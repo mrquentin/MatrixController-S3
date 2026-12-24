@@ -18,6 +18,6 @@ namespace RestartPolicy {
                             const uint32_t updateEndedMs, const uint32_t now) {
         if (restartAtMs == 0 || onProbation || updateRunning) return RestartStep::Wait;
         const bool due = static_cast<int32_t>(now - restartAtMs) >= 0;
-        return due && now - updateEndedMs >= AnswerDelayMs ? RestartStep::Restart : RestartStep::Announce;
+        return due && now - updateEndedMs >= UpdateAnswerDelayMs ? RestartStep::Restart : RestartStep::Announce;
     }
 }

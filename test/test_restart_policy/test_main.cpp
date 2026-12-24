@@ -123,10 +123,10 @@ void test_restart_is_held_while_an_update_runs() {
 void test_overdue_restart_lets_an_ended_update_answer() {
     constexpr uint32_t Ended = 60000;
     expectStep(RestartStep::Announce, restartStep(50000, false, false, Ended, Ended));
-    expectStep(RestartStep::Announce, restartStep(50000, false, false, Ended, Ended + AnswerDelayMs - 1));
-    expectStep(RestartStep::Restart, restartStep(50000, false, false, Ended, Ended + AnswerDelayMs));
+    expectStep(RestartStep::Announce, restartStep(50000, false, false, Ended, Ended + UpdateAnswerDelayMs - 1));
+    expectStep(RestartStep::Restart, restartStep(50000, false, false, Ended, Ended + UpdateAnswerDelayMs));
     // Its own deadline still counts when that's later
-    expectStep(RestartStep::Announce, restartStep(70000, false, false, Ended, Ended + AnswerDelayMs));
+    expectStep(RestartStep::Announce, restartStep(70000, false, false, Ended, Ended + UpdateAnswerDelayMs));
 }
 
 void test_restart_across_rollover() {
@@ -139,8 +139,8 @@ void test_restart_across_rollover() {
     // Overdue, with an update that ended just before
     constexpr uint32_t Overdue = BeforeRollover - 10000;
     expectStep(RestartStep::Announce, restartStep(Overdue, false, false, BeforeRollover, BeforeRollover + 500));
-    expectStep(RestartStep::Announce, restartStep(Overdue, false, false, BeforeRollover, BeforeRollover + AnswerDelayMs - 1));
-    expectStep(RestartStep::Restart, restartStep(Overdue, false, false, BeforeRollover, BeforeRollover + AnswerDelayMs));
+    expectStep(RestartStep::Announce, restartStep(Overdue, false, false, BeforeRollover, BeforeRollover + UpdateAnswerDelayMs - 1));
+    expectStep(RestartStep::Restart, restartStep(Overdue, false, false, BeforeRollover, BeforeRollover + UpdateAnswerDelayMs));
 }
 
 int main() {

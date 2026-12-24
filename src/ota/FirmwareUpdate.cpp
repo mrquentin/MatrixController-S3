@@ -44,11 +44,25 @@ namespace {
     // longer wouldn't help, and would keep the board from ever restarting
     std::atomic<bool> probationOver{false};
 
+    /// What the flash says about the running firmware. Returns false if it has no record of it.
+    bool readState(esp_ota_img_states_t& state) {
+        return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK;
+    }
+
     /// True if the flash says that the running firmware still has to be accepted.
     bool pendingVerify() {
         esp_ota_img_states_t state;
-        return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK
-            && state == ESP_OTA_IMG_PENDING_VERIFY;
+        return readState(state) && state == ESP_OTA_IMG_PENDING_VERIFY;
+    }
+
+    /// Records the running firmware as accepted, and makes sure that's what the flash then says.
+    bool storeAccepted() {
+        esp_ota_img_states_t state;
+        // The record is erased before it's written again. If only the erasing worked, the previous
+        // firmware's record is the one left, and the SDK would call that one accepted: it's this
+        // firmware that has to boot next, so it needs a new record first
+        if (!readState(state) && esp_ota_set_boot_partition(esp_ota_get_running_partition()) != ESP_OK) return false;
+        return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK && readState(state) && state == ESP_OTA_IMG_VALID;
     }
 
     /// True if the last update didn't come up properly and the board went back to this firmware.
@@ -65,17 +79,13 @@ namespace {
 
     void accept() {
         if (pendingVerify()) {
-            esp_err_t error = esp_ota_mark_app_valid_cancel_rollback();
-            for (int attempt = 1; error != ESP_OK && attempt < AcceptAttempts; ++attempt) {
+            bool accepted = storeAccepted();
+            for (int attempt = 1; !accepted && attempt < AcceptAttempts; ++attempt) {
                 delay(AcceptRetryMs);
-                error = esp_ota_mark_app_valid_cancel_rollback();
+                accepted = storeAccepted();
             }
-            if (error == ESP_OK) {
-                LOGF("Update: running firmware accepted\n");
-            } else {
-                LOGF("Update: couldn't accept the running firmware (%s), the next restart goes back to the previous one\n",
-                     esp_err_to_name(error));
-            }
+            LOGF(accepted ? "Update: running firmware accepted\n"
+                          : "Update: couldn't accept the running firmware, the next restart may go back to the previous one\n");
         }
         probationOver = true;
     }

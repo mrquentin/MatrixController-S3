@@ -18,13 +18,17 @@ namespace RestartPolicy {
     constexpr uint32_t JoinTimeoutMs = 15000;
     /// How long a web request that asked for a restart or an update gets to be answered first
     constexpr uint32_t AnswerDelayMs = 2000;
+    /// The same after an update ended. A failed upload is only answered once the rest of it is in, and
+    /// the server waits up to 3 s for more of it before it gives up on the connection
+    constexpr uint32_t UpdateAnswerDelayMs = 3500;
     /// How long nobody has to be on the setup network before the saved one is tried again. After a
     /// power cut the router takes a few minutes to come back, so the board shouldn't wait much
     /// longer than that. Each try takes the setup network away for about half a minute, so it
     /// shouldn't be much shorter either.
     constexpr uint32_t SetupIdleMs = 3UL * 60 * 1000;
-    /// The same with a phone on it that nobody uses the portal on. Phones join networks they know by
-    /// themselves, so one that was used for the setup before would otherwise keep the board there.
+    /// How long nobody has to use the portal's page, whether or not a phone is on the setup network.
+    /// Phones join networks they know by themselves, so one that was used for the setup before would
+    /// otherwise keep the board there.
     /// Long enough to go and look up a password.
     constexpr uint32_t PortalUnusedMs = 10UL * 60 * 1000;
 
