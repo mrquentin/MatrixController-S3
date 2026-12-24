@@ -1,9 +1,8 @@
 #pragma once
-#include <cstdint>
 #include <string_view>
 
-/// Runs the jobs that are due at now. Call before each frame.
-void runTasks(uint32_t now);
+/// Runs the tasks whose wait is over at millis(), each up to its next wait. Call before each frame.
+void runTasks();
 
-/// Makes the PeriodicTask with this name run on the next runTasks(), if enabled: its sample data changed.
+/// Makes the PeriodicTask with this name run on the next runTasks(), or after the run it is in, if enabled: its sample data changed.
 void refreshTask(std::string_view name);

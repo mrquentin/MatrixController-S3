@@ -2,6 +2,7 @@
     import {onMount} from 'svelte'
     import Apps from '$lib/Apps.svelte'
     import {active, screen} from './bridge'
+    import Faults from './Faults.svelte'
 
     let canvas: HTMLCanvasElement
     let paused = $state(false)
@@ -106,6 +107,7 @@
                 <label><input type="checkbox" bind:checked={closed}/> Pit lane closed</label>
             </div>
         {/if}
+        <Faults/>
         <p>128 × 64 LEDs · Browser time · Settings saved on this device</p>
     </section>
     <aside><Apps config={null}/></aside>

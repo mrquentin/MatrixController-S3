@@ -11,7 +11,7 @@ const initial = {active: 'clock', apps: {weather: {city: 'Montreal'}, f1: {host:
 
 function call(action: string, body: unknown = {}) {
     const result = matrix.ccall('requestApps', 'string', ['string', 'string'], [action, JSON.stringify(body)])
-    if (!result) throw new Error('The simulator rejected the app request.')
+    if (!result) throw new Error(matrix.ccall('requestError', 'string', [], [])!)
     return JSON.parse(result)
 }
 
@@ -24,6 +24,11 @@ export async function initialize() {
     matrix.ccall('initPanel', null, ['string'], [localStorage.getItem(key) ?? JSON.stringify(initial)])
     const state = describe()
     active.set(state.active ?? '')
+}
+
+/** Simulated network and storage problems, numbered as in simulator/faults.cpp. */
+export function setFaults(latency: number, weather: number, race: number, storage: number) {
+    matrix._setFaults(latency, weather, race, storage)
 }
 
 export function screen(canvas: HTMLCanvasElement) {
@@ -74,11 +79,14 @@ export async function apiRequest<T>(url: string, method = 'GET', body?: unknown)
         if (url === ENDPOINTS.APPS && method === 'GET') return {data: call('describe'), error: null}
         if (method !== 'POST' || ![ENDPOINTS.APP_ACTIVE, ENDPOINTS.APP_CONFIG].includes(url))
             throw new Error('Unsupported simulator request')
-        const data = call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body)
-        active.set(describe().active ?? '')
-        localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
-        return {data, error: null}
+        try {
+            return {data: call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body), error: null}
+        } finally {
+            // Also after an error: a change that couldn't be saved still applies until the next load
+            active.set(describe().active ?? '')
+            localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
+        }
     } catch (error) {
-        return {data: null, error: String(error)}
+        return {data: null, error: error instanceof Error ? error.message : String(error)}
     }
 }

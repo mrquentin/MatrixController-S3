@@ -8,6 +8,7 @@
 #include "apps/F1App.h"
 #include "apps/WeatherApp.h"
 #include "display/DisplayConfig.h"
+#include "faults.h"
 #include "net/HttpJson.h"
 #include "SystemClock.h"
 #include "Log.h"
@@ -37,6 +38,15 @@ namespace {
     int condition, flag;
     bool closed;
     std::string response;
+    const char* error;
+
+    /// Like sendFailure() in src/apps/AppRoutes.cpp, with the reason in requestError()
+    bool failed(const AppManager::Result result) {
+        if (result == AppManager::Result::Ok) return false;
+        error = result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost at the next restart"
+                                                       : "unknown app";
+        return true;
+    }
 }
 
 uint32_t millis() { return elapsed; }
@@ -51,7 +61,9 @@ void Log::printf(const char*, ...) {}
 
 String urlEncode(const char* text) { return text; }
 
-int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
+int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
+    int status;
+    if (!networkAnswers(Service::Weather, url, options.timeoutMs, status)) return status;
     if (url.find("geocoding") != String::npos) {
         // Omit name so WeatherApp uses the configured city.
         doc["results"][0]["latitude"] = 45;
@@ -70,7 +82,9 @@ int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const H
     return HTTP_CODE_OK;
 }
 
-int postJson(const String&, const String&, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
+int postJson(const String& url, const String&, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
+    int status;
+    if (!networkAnswers(Service::Race, url, options.timeoutMs, status)) return status;
     auto timing = doc["data"]["f1LiveTimingState"].to<JsonObject>();
     timing["SessionInfo"]["Meeting"]["Name"] = "Canadian Grand Prix";
     timing["SessionInfo"]["Type"] = "Race";
@@ -94,6 +108,7 @@ extern "C" {
     }
 
     EMSCRIPTEN_KEEPALIVE const char* requestApps(const char* action, const char* body) {
+        error = "The simulator rejected the app request.";
         JsonDocument input, output;
         if (deserializeJson(input, body)) return nullptr;
         const char* id = input["id"] | "";
@@ -103,17 +118,19 @@ extern "C" {
             output["width"] = PanelWidth;
             output["height"] = PanelHeight;
         } else if (op == "activate") {
-            if (apps.activate(id) != AppManager::Result::Ok) return nullptr;
+            if (failed(apps.activate(id))) return nullptr;
         } else if (op == "configure") {
-            if (apps.setConfig(id, input["config"], output["config"].to<JsonObject>()) != AppManager::Result::Ok)
-                return nullptr;
+            if (failed(apps.setConfig(id, input["config"], output["config"].to<JsonObject>()))) return nullptr;
         } else return nullptr;
         response.clear();
         serializeJson(output, response);
         return response.c_str();
     }
 
-    /// The file with the saved settings: what the board starts with next time
+    /// Why requestApps last returned nullptr
+    EMSCRIPTEN_KEEPALIVE const char* requestError() { return error; }
+
+    /// The saved settings, whatever a storage fault left of them: what the board starts with next time
     EMSCRIPTEN_KEEPALIVE const char* savedApps() {
         std::ifstream file(path);
         response.assign(std::istreambuf_iterator<char>(file), {});
@@ -129,7 +146,7 @@ extern "C" {
         condition = code;
         flag = status;
         closed = pit;
-        runTasks(ms);
+        runTasks();
         apps.render(panel, ms);
         return panel.pixels;
     }

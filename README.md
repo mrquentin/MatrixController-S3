@@ -32,11 +32,29 @@ The simulator compiles AppManager, all four apps, their settings and drawing cod
 adapters for board dependencies. Clock uses browser time. Weather and F1 use local sample
 responses, so changing the city or MultiViewer address makes no network requests.
 Choose weather conditions, switch race flags, cycle through a sample sequence or close the pit lane.
+
+**Network and storage** makes things go wrong. The network delay applies to each request, in the
+panel's time, so pausing or speeding up the panel does the same to a request on its way. Both services can
+answer with an error, time out (after the firmware's own timeout, which a longer delay also runs
+into) or be unreachable, which means refused at once: for a PC that is switched off, use the timeout.
+The weather service can also not find the city or have no forecast, and
+MultiViewer can have no session. As on the board, a failed refresh leaves the last weather up, so
+change the city to see the error screens.
+
+Saving settings can fail because the file can't be opened, which is shown as an error, or because the
+storage is full. The firmware doesn't notice the second: it reports success, but the file is left
+empty. Reloading the page restores what was really saved, so every setting is then back to its default.
+
 WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board.
 
 `simulator/build.py` refuses another Emscripten version and fetches the ArduinoJson version pinned in
 `platformio.ini`. The apps are compiled against the real headers in `include/`, so a changed
 declaration that the simulator doesn't follow fails to build.
+
+The apps' background jobs run in the firmware's own `PeriodicTask.cpp`, on the few FreeRTOS calls in
+`simulator/Tasks.cpp`. A job that waits for the network is suspended with Emscripten's Asyncify. Only
+the functions listed in `simulator/build.py`, and the ones calling a wait directly, can be suspended:
+if a job ever reaches the network through another function pointer or virtual call, add that caller there.
 
 ### Simulator tests
 
@@ -44,7 +62,7 @@ declaration that the simulator doesn't follow fails to build.
 npm run simulator:test
 ```
 
-This builds the WebAssembly and runs `ui/simulator/simulator.test.ts`. The tests draw frames at chosen
+This builds the WebAssembly and runs the tests in `ui/simulator/`. They draw frames at chosen
 times with chosen sample data, so they don't depend on the computer's clock or time zone. A few
 frames are compared with the pictures in `ui/simulator/frames/`, text files with one character per
 LED. When a change to the drawing is intended, redraw them and review their diff:
