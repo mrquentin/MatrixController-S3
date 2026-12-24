@@ -136,6 +136,11 @@ jobs:
           retention-days: 14
       - name: Test the F1 recorder
         run: python simulator/test_record.py
+      - name: Pictures from the command line
+        run: |
+          node simulator/shot.mjs --app f1 --session q2 --change 6000:flag=red --at 5000,7000
+          node simulator/shot.mjs --boot --network wrong-password --at 6000,12000 | tee boot.txt
+          grep -q "WiFi setup" boot.txt
       - name: Smoke test
         run: python simulator/smoke.py
 
