@@ -266,7 +266,10 @@ namespace F1 {
     }
 
     Flag currentFlag(const LiveState& state) {
-        if (state.sessionStatus == "Finished" || state.sessionStatus == "Finalised") return Flag::Chequered;
+        // In this order, "Ends" once the feed closes. The track is green again by then
+        for (const char* over : {"Finished", "Finalised", "Ends"}) {
+            if (state.sessionStatus == over) return Flag::Chequered;
+        }
         switch (state.trackStatus) {
             case 1: return Flag::Green;
             case 2: return state.doubleYellow ? Flag::DoubleYellow : Flag::Yellow;

@@ -65,8 +65,11 @@ void test_current_flag() {
     state.trackStatus = 5;
     TEST_ASSERT_EQUAL(F1::Flag::Red, F1::currentFlag(state));
     // The chequered flag outranks the track status
-    state.sessionStatus = "Finished";
-    TEST_ASSERT_EQUAL(F1::Flag::Chequered, F1::currentFlag(state));
+    state.trackStatus = 1;
+    for (const char* over : {"Finished", "Finalised", "Ends"}) {
+        state.sessionStatus = over;
+        TEST_ASSERT_EQUAL(F1::Flag::Chequered, F1::currentFlag(state));
+    }
 }
 
 void test_pit_messages() {
