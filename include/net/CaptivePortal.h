@@ -3,6 +3,8 @@
 #ifndef _CAPTIVEPORTAL_h
 #define _CAPTIVEPORTAL_h
 
+#include <atomic>
+#include <cstdint>
 #include <string>
 #include <DNSServer.h>
 #include <ESPAsyncWebServer.h>
@@ -24,12 +26,18 @@ public:
     /// Number of devices currently joined to the setup network.
     [[nodiscard]] int connectedDevices() const;
 
+    /// millis() when somebody last touched or typed on the page, or when the network started. What
+    /// phones do by themselves (joining, looking for the internet, opening the page) doesn't count.
+    [[nodiscard]] uint32_t lastUsedMs() const { return _lastUsedMs; }
+
 private:
     void addRoutes();
 
     AsyncWebServer& _server;
     SystemManager& _system;
     DNSServer _dns;
+    // Written by the web server's task, read by loop()
+    std::atomic<uint32_t> _lastUsedMs{0};
 };
 
 #endif

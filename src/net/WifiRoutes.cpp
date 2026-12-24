@@ -37,7 +37,7 @@ void addWifiRoutes(AsyncWebServer& server, SystemManager& system) {
 
     // Body: {"ssid": "Home", "password": "..."}. The board restarts and joins it, falling back to
     // setup mode if it can't
-    server.addHandler(new AsyncCallbackJsonWebHandler("/api/system/wifi", [&system](AsyncWebServerRequest* request, JsonVariant& json) {
+    server.on("/api/system/wifi", HTTP_POST, [&system](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         const WifiCredentials credentials{json["ssid"] | "", json["password"] | ""};
         if (!WifiStore::isValid(credentials)) {
@@ -48,5 +48,5 @@ void addWifiRoutes(AsyncWebServer& server, SystemManager& system) {
         LOGF("WiFi credentials saved for \"%s\"\n", credentials.ssid.c_str());
         sendOk(request);
         system.scheduleRestart(credentials.ssid);
-    }));
+    });
 }
