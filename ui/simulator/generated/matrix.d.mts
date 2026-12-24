@@ -12,4 +12,7 @@ export default function createMatrix(): Promise<{
     _rtcMemory(): number
     _rtcMemorySize(): number
     _orient(time: number): void
+    _selectF1Session(session: number, state: number): void
+    _playF1Recording(): void
+    recordedReply(epoch: number): string
 }>

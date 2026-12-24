@@ -52,7 +52,7 @@ apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherI
 display = "IDisplay Font5x7 Text ScrollingText Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
 system = "Config SystemManager net/WifiSetup net/WifiStore sensors/AutoOrientation"
 sources = [
-    "simulator/main.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp", "simulator/boot.cpp",
+    "simulator/main.cpp", "simulator/F1Sessions.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp", "simulator/boot.cpp",
     *(path.as_posix() for path in Path("simulator/esp_qrcode").glob("*.c")),
     *(f"src/apps/{name}.cpp" for name in apps.split()),
     *(f"src/display/{name}.cpp" for name in display.split()),
@@ -75,11 +75,13 @@ with tempfile.TemporaryDirectory() as objects, ThreadPoolExecutor(os.cpu_count()
     subprocess.run([
         compiler, "-O2", *pool.map(compile_source, sources),
         "--no-entry", "-sMODULARIZE", "-sSINGLE_FILE", "-sENVIRONMENT=web",
-        "-sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8", "-Wl,--wrap=time",
+        "-sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8", "-sEXPORTED_FUNCTIONS=_malloc", "-Wl,--wrap=time",
         # Lets tasks and delay() wait, see Tasks.cpp and boot.cpp. Instrumenting every function that calls through a pointer
         # would double the WebAssembly, so the ones on the way into a job, and the one
         # that starts boot.cpp's fiber, are listed instead
         "-sASYNCIFY", "-sASYNCIFY_IMPORTS=leaveTask", "-sASYNCIFY_IGNORE_INDIRECT",
         "-sASYNCIFY_ADD=dynCall_vi,taskMain,PeriodicTask::*",
+        # Recorded F1 replies can be larger than the default 16 MB of memory
+        "-sALLOW_MEMORY_GROWTH",
         "-o", str(out)
     ], check=True)

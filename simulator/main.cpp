@@ -12,6 +12,7 @@
 #include "net/HttpJson.h"
 #include "SystemClock.h"
 #include "Log.h"
+#include "F1Sessions.h"
 #include "Tasks.h"
 
 namespace {
@@ -83,19 +84,11 @@ int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const H
     return HTTP_CODE_OK;
 }
 
-int postJson(const String& url, const String&, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
+int postJson(const String& url, const String& body, JsonDocument& doc, const JsonDocument* filter,
+             const HttpOptions& options) {
     int status;
     if (!networkAnswers(Service::Race, url, options.timeoutMs, status)) return status;
-    auto timing = doc["data"]["f1LiveTimingState"].to<JsonObject>();
-    timing["SessionInfo"]["Meeting"]["Name"] = "Canadian Grand Prix";
-    timing["SessionInfo"]["Type"] = "Race";
-    timing["SessionInfo"]["Name"] = "Race";
-    timing["SessionStatus"]["Status"] = "Started";
-    timing["TrackStatus"]["Status"] = flag;
-    timing["LapCount"]["CurrentLap"] = 1 + (elapsed / 15000) % 70;
-    timing["LapCount"]["TotalLaps"] = 70;
-    if (closed) timing["RaceControlMessages"]["Messages"][0]["Message"] = "PIT LANE CLOSED";
-    return HTTP_CODE_OK;
+    return f1Response(body, flag, closed, doc, filter);
 }
 
 extern "C" {

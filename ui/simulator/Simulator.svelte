@@ -4,6 +4,7 @@
     import Alert from '$lib/Alert.svelte'
     import BoardControls from './BoardControls.svelte'
     import {active, screen} from './bridge'
+    import F1Sessions from './F1Sessions.svelte'
     import Licences from './Licences.svelte'
     import Faults from './Faults.svelte'
     import BrowserStats from './BrowserStats.svelte'
@@ -98,6 +99,7 @@
                 <button aria-pressed={replay} onclick={() => { replayStart = elapsed; replay = !replay }}>Cycle flags</button>
                 <label><input type="checkbox" bind:checked={closed}/> Pit lane closed</label>
             </div>
+            <F1Sessions/>
         {/if}
         <BoardControls bind:flipped/>
         <Faults/>

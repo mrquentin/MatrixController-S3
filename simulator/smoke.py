@@ -11,7 +11,8 @@ wanted = (Path(__file__).parent / "requirements.txt").read_text().strip()
 if (found := f"playwright=={version('playwright')}") != wanted:
     raise SystemExit(f"The smoke test needs {wanted}, but {found} is installed (see README.md).")
 
-dist = Path(__file__).resolve().parents[1] / "ui/simulator/dist"
+root = Path(__file__).resolve().parents[1]
+dist = root / "ui/simulator/dist"
 encoder = Path(__file__).parent / "esp_qrcode"
 
 
@@ -140,6 +141,23 @@ with sync_playwright() as playwright:
     race = frame()
     page.get_by_label("Sample race").select_option(label="Red")
     changed(race)
+    page.get_by_label("Sample session").select_option(label="Qualifying Q1")
+    # The red flag hides the session for 5 seconds
+    page.get_by_label("Playback speed").select_option(label="10×")
+    button("Resume").click()
+    before = frame()
+    changed(before)
+    recording = page.get_by_label("F1 recording")
+    recording.set_input_files({"name": "bad.jsonl", "mimeType": "", "buffer": b"{}"})
+    page.get_by_text("bad.jsonl: Line 1 has no time").wait_for()
+    recording.set_input_files(root / "simulator/recordings/synthetic-qualifying.jsonl")
+    button("Play").click()
+    page.get_by_text("1:12 / 1:12 · Ended").wait_for(timeout=15000)
+    button("Replay").click()
+    page.get_by_text("· Ended").wait_for(state="detached")
+    button("Back to samples").click()
+    page.get_by_label("Playback speed").select_option(label="1×")
+    button("Pause").click()
     # Running, but with a picture that doesn't change
     red = frame()
     button("Show Weather on the panel").click()
@@ -261,4 +279,4 @@ with sync_playwright() as playwright:
         assert text[text.index(start):text.index(end) + len(end)] in shown, f"The page lacks the notice in {source}"
     assert not errors, errors
     browser.close()
-    print("Passed clock, weather, F1, scrolling text, clips, persistence, faults, orientation, restarts, setup mode and licences")
+    print("Passed clock, weather, F1 sessions and playback, scrolling text, clips, persistence, faults, orientation, restarts, setup mode and licences")

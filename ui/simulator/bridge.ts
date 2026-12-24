@@ -5,6 +5,7 @@ import type {AppsState} from '$lib/interfaces'
 import type {ApiResponse} from '../src/lib/api'
 import {boardMemoryBytes, view} from './board.svelte'
 import createMatrix from './generated/matrix.mjs'
+import {player, type Recording} from './recording'
 
 let matrix: Awaited<ReturnType<typeof createMatrix>>
 export const active = writable('')
@@ -31,6 +32,17 @@ export async function initialize() {
 /** Simulated network and storage problems, numbered as in simulator/faults.cpp. */
 export function setFaults(latency: number, weather: number, race: number, storage: number) {
     matrix._setFaults(latency, weather, race, storage)
+}
+
+/** Shows a sample F1 session, both numbers index the lists in simulator/F1Sessions.cpp. */
+export function selectSession(session: number, status: number) {
+    matrix._selectF1Session(session, status)
+}
+
+/** Plays a recording from its start. onPosition gets the position in ms at every poll. */
+export function playRecording(recording: Recording, onPosition: (ms: number) => void) {
+    matrix.recordedReply = player(recording, onPosition)
+    matrix._playF1Recording()
 }
 
 export function screen(canvas: HTMLCanvasElement) {

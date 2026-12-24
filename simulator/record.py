@@ -1,0 +1,78 @@
+"""Record a MultiViewer instance's live timing for the browser simulator, until Ctrl+C.
+
+    python simulator/record.py 192.168.1.20 session.jsonl
+
+Polls every second with the query of F1::buildQuery (src/apps/F1Timing.cpp) and writes one line per
+changed reply: {"t": <Unix time in ms>, "response": <GraphQL reply>}. Run it on the PC MultiViewer
+runs on, or one with a correct clock: t is compared with MultiViewer's systemTime.
+"""
+import argparse
+import http.client
+import json
+import time
+import urllib.error
+import urllib.request
+
+TOPICS = "SessionInfo SessionStatus TrackStatus LapCount ExtrapolatedClock"
+TOP_DRIVERS = " TimingData DriverList"
+MESSAGES = " RaceControlMessages"
+QUERY = "{ f1LiveTimingState { ", " } f1LiveTimingClock { paused trackTime systemTime } }"
+
+# Ask MultiViewer directly, like the board, even when the system has a proxy
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def shows_top_drivers(reply):
+    """Whether the firmware asks for TimingData after this reply. It is too large to always record."""
+    state = (reply.get("data") or {}).get("f1LiveTimingState") or {}
+    info = state.get("SessionInfo") or {}
+    kind, name = info.get("Type") or "", info.get("Name") or ""
+    return "Practice" in kind or "Qualifying" in kind or "Qualifying" in name or "Shootout" in name
+
+
+def fetch(url, top_drivers):
+    query = QUERY[0] + TOPICS + (TOP_DRIVERS if top_drivers else "") + MESSAGES + QUERY[1]
+    request = urllib.request.Request(url, json.dumps({"query": query}).encode(), {"Content-Type": "application/json"})
+    with opener.open(request, timeout=3) as answer:
+        reply = json.load(answer)
+    if not isinstance(reply, dict) or not ("data" in reply or "errors" in reply):
+        raise ValueError("not a GraphQL reply")
+    return reply
+
+
+def record(url, output):
+    last = None
+    top_drivers = False
+    count = 0
+    while True:
+        started = time.monotonic()
+        try:
+            reply = fetch(url, top_drivers)
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            print(f"\nNo reply from {url}: {error}")
+        else:
+            now = time.time_ns() // 1_000_000
+            top_drivers = shows_top_drivers(reply)
+            if reply != last:
+                output.write(json.dumps({"t": now, "response": reply}, separators=(",", ":")) + "\n")
+                output.flush()
+                last = reply
+                count += 1
+                print(f"\r{count} replies recorded", end="", flush=True)
+        time.sleep(max(0, 1 - (time.monotonic() - started)))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Record MultiViewer's live timing for the browser simulator.")
+    parser.add_argument("host", help="address of the PC running MultiViewer, with :port if it isn't 10101")
+    parser.add_argument("output", help="new .jsonl file to write")
+    args = parser.parse_args()
+    host = args.host if ":" in args.host else args.host + ":10101"
+    try:
+        # "x" never overwrites an earlier recording
+        with open(args.output, "x", encoding="utf-8", newline="\n") as file:
+            record(f"http://{host}/api/graphql", file)
+    except FileExistsError:
+        raise SystemExit(f"{args.output} already exists.")
+    except KeyboardInterrupt:
+        print()
