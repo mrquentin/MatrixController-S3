@@ -11,6 +11,7 @@
 #include "net/HttpJson.h"
 #include "SystemClock.h"
 #include "Log.h"
+#include "Tasks.h"
 
 namespace {
     struct Panel final : IDisplay {
@@ -48,7 +49,9 @@ extern "C" time_t __wrap_time(time_t* dest) {
 }
 void Log::printf(const char*, ...) {}
 
-int fetchJson(const String& url, JsonDocument& doc, JsonDocument*) {
+String urlEncode(const char* text) { return text; }
+
+int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
     if (url.find("geocoding") != String::npos) {
         // Omit name so WeatherApp uses the configured city.
         doc["results"][0]["latitude"] = 45;
@@ -67,7 +70,7 @@ int fetchJson(const String& url, JsonDocument& doc, JsonDocument*) {
     return HTTP_CODE_OK;
 }
 
-int postJson(const String&, const String&, JsonDocument& doc, JsonDocument*, HttpOptions) {
+int postJson(const String&, const String&, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
     auto timing = doc["data"]["f1LiveTimingState"].to<JsonObject>();
     timing["SessionInfo"]["Meeting"]["Name"] = "Canadian Grand Prix";
     timing["SessionInfo"]["Type"] = "Race";
@@ -113,11 +116,13 @@ extern "C" {
     EMSCRIPTEN_KEEPALIVE const Color* frame(uint32_t ms, double wallTime, int code, int status, bool pit) {
         elapsed = ms;
         epoch = static_cast<int64_t>(wallTime);
-        const bool changed = condition != code || flag != status || closed != pit;
+        // New sample data shows right away, but only refreshes the app that uses it
+        if (condition != code) refreshTask("weather");
+        if (flag != status || closed != pit) refreshTask("f1");
         condition = code;
         flag = status;
         closed = pit;
-        PeriodicTask::tick(ms, changed);
+        runTasks(ms);
         apps.render(panel, ms);
         return panel.pixels;
     }

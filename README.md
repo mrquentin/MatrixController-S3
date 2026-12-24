@@ -11,8 +11,8 @@ a clock, weather, live F1 timing (from MultiViewer) and scrolling text, set up f
 
 ## Running without a board
 
-With Node.js 22+, Python 3, PlatformIO and an active [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html)
-(tested with 4.0.23), run these commands from the repository root.
+With Node.js 22+, Python 3, PlatformIO and an active [Emscripten SDK](https://emscripten.org/docs/getting_started/downloads.html),
+run these commands from the repository root. The SDK has to be the version in `simulator/emscripten-version`.
 
 ```sh
 npm ci --prefix ui
@@ -34,13 +34,34 @@ responses, so changing the city or MultiViewer address makes no network requests
 Choose weather conditions, switch race flags, cycle through a sample sequence or close the pit lane.
 WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board.
 
-To check the standalone build with Chromium after `npm run simulator:build`:
+`simulator/build.py` refuses another Emscripten version and fetches the ArduinoJson version pinned in
+`platformio.ini`. The apps are compiled against the real headers in `include/`, so a change there
+that the simulator doesn't follow fails to build.
+
+### Simulator tests
 
 ```sh
-python -m pip install playwright
+npm run simulator:test
+```
+
+This builds the WebAssembly and runs `ui/simulator/simulator.test.ts`. The tests draw frames at chosen
+times with chosen sample data, so they don't depend on the computer's clock or time zone. A few
+frames are compared with the pictures in `ui/simulator/frames/`, text files with one character per
+LED. When a change to the drawing is intended, redraw them and review their diff:
+
+```sh
+npm run simulator:test -- -u
+```
+
+To check the page itself in Chromium after `npm run simulator:build`:
+
+```sh
+python -m pip install -r simulator/requirements.txt
 python -m playwright install chromium
 python simulator/smoke.py
 ```
+
+CI runs all of this. When a test fails, its `simulator-frames` artifact has the redrawn frames.
 
 ## Building and flashing
 

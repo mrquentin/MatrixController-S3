@@ -6,12 +6,13 @@
   "scripts": {
     "simulator": "vite --config simulator/vite.config.ts --open",
     "simulator:build": "vite build --config simulator/vite.config.ts",
+    "simulator:test": "vitest run --config simulator/vite.config.ts",
     "dev": "vite",
     "build": "vite build",
     "dump": "python ./hexdump.py",
     "build:full": "npm run build && npm run dump",
-    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.test.json",
-    "test": "vitest run"
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.test.json && svelte-check --tsconfig ./simulator/tsconfig.json",
+    "test": "vitest run --dir tests"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.0",
