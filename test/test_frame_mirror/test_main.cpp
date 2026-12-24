@@ -166,6 +166,19 @@ void test_watching_across_the_millis_rollover() {
     TEST_ASSERT_TRUE(allPixels(*mirror.request(22).frame, Colors::Blue));
 }
 
+void test_a_stuck_panel_does_not_pass_for_live() {
+    FrameMirror mirror(allocate);
+    startWatching(mirror, Colors::Red, 0);
+    uint32_t now = 0;
+    // Watched all along, but nothing is drawn any more
+    for (; now <= FrameMirror::StaleAfterMs; now += 100) TEST_ASSERT_NOT_NULL(mirror.request(now).frame.get());
+    for (; now < 10000; now += 100) {
+        TEST_ASSERT_EQUAL_STRING("The panel has stopped drawing", mirror.request(now).problem);
+    }
+    drawFrame(mirror, Colors::Green, now);
+    TEST_ASSERT_TRUE(allPixels(*mirror.request(now).frame, Colors::Green));
+}
+
 void test_running_out_of_memory() {
     FrameMirror mirror(allocate);
     memoryLeft = false;
@@ -249,6 +262,7 @@ int main() {
     RUN_TEST(test_viewers_are_limited_and_leaving_makes_room);
     RUN_TEST(test_memory_is_given_back_when_nobody_watches);
     RUN_TEST(test_watching_across_the_millis_rollover);
+    RUN_TEST(test_a_stuck_panel_does_not_pass_for_live);
     RUN_TEST(test_running_out_of_memory);
     RUN_TEST(test_running_out_of_memory_for_bookkeeping);
     RUN_TEST(test_frames_do_not_tear_between_tasks);

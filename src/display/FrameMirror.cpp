@@ -22,6 +22,7 @@ void FrameMirror::present(const uint32_t now) {
             // Draws over the previous frame next, unless it's still being sent. Nobody can start
             // reading it any more, so the count only goes down
             std::swap(_drawing, _latest);
+            _latestMs = now;
             if (_drawing.use_count() > 1) _drawing.reset();
         }
     }
@@ -43,6 +44,10 @@ FrameMirror::Answer FrameMirror::request(const uint32_t now) {
     // Also when there is a latest frame: without memory for a newer one it would pass for the current picture
     if (_outOfMemory) return {nullptr, NoMemory};
     if (!_latest) return {nullptr, "The panel hasn't drawn a new picture yet"};
+    // Signed: the loop task's now may be a moment newer
+    if (static_cast<int32_t>(now - _latestMs) > static_cast<int32_t>(StaleAfterMs)) {
+        return {nullptr, "The panel has stopped drawing"};
+    }
     if (_sending >= MaxSending) return {nullptr, "Too many people are watching"};
     ++_sending;
     try {

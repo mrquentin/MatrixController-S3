@@ -37,6 +37,8 @@ public:
     static constexpr int MaxSending = 3;
     /// Watching ends, and the memory is given back, this long after the last request
     static constexpr uint32_t WatchedForMs = 3000;
+    /// Frames come many times a second. One this old means that drawing is stuck, and would pass for live
+    static constexpr uint32_t StaleAfterMs = 1000;
 
     /// Returns memory that free() takes back, or nullptr
     using Allocate = void* (*)(size_t bytes);
@@ -81,6 +83,7 @@ private:
     // Guards the rest
     std::mutex _mutex;
     std::shared_ptr<Frame> _latest;
+    uint32_t _latestMs = 0;
     uint32_t _lastRequestMs = 0;
 };
 
