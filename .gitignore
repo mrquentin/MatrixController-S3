@@ -15,3 +15,6 @@ dist/
 
 # Claude Code worktrees, nested repositories that git would otherwise add as broken submodules
 .claude/worktrees/
+
+# Left by simulator/test_record.py
+__pycache__/

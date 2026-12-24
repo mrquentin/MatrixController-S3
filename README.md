@@ -35,6 +35,8 @@ The simulator compiles AppManager, all four apps, their settings and drawing cod
 adapters for board dependencies. Clock uses browser time. Weather and F1 use local sample
 responses, so changing the city or MultiViewer address makes no network requests.
 Choose weather conditions, switch race flags, cycle through a sample sequence or close the pit lane.
+F1 also has sample practice, qualifying, sprint and testing sessions, before the start, running, stopped
+and over. Their clock runs on the simulated time, so it follows the pause button and playback speed.
 
 **Network and storage** makes things go wrong. The network delay applies to each request, in the
 panel's time, so pausing or speeding up the panel does the same to a request on its way. Both services can
@@ -47,7 +49,8 @@ change the city to see the error screens.
 Saving settings can fail because the file can't be opened, which is shown as an error, or because the
 storage is full. The firmware doesn't notice the second: it reports success, but the file is left
 empty. Reloading the page restores what was really saved, so every setting is then back to its default.
-**Restart** doesn't: the page's apps keep running with their settings and faults, while the board starts.
+**Restart** doesn't: the page's apps keep running with their settings, faults, F1 session or recording, while
+the board starts.
 Starting makes no requests, and the orientation setting is always saved.
 
 OTA, the web server, electrical brightness and HUB75 timing require a board. The frame rate,
@@ -104,6 +107,31 @@ The apps' background jobs run in the firmware's own `PeriodicTask.cpp`, on the f
 the functions listed in `simulator/build.py`, and the ones calling a wait directly, can be suspended:
 if a job ever reaches the network through another function pointer or virtual call, add that caller there.
 
+### F1 recordings
+
+**Open recording** in the F1 app plays back recorded MultiViewer replies on the simulated clock. The file is
+read in the browser and never leaves the page. Try `simulator/recordings/synthetic-qualifying.jsonl`, which
+is made up, not real timing data. To record your own session, name the PC that runs MultiViewer:
+
+```sh
+python simulator/record.py 192.168.1.20 session.jsonl    # until Ctrl+C
+```
+
+A recording is a text file with one JSON object per line (up to 512 MB, where the recorder stops, and 8 MB per
+line). A last line that was cut off is ignored:
+
+```json
+{"t": 946728000000, "response": {"data": {"f1LiveTimingState": {}, "f1LiveTimingClock": {}}}}
+```
+
+`t` is when the reply arrived, in ms, and never goes back. Use the same clock as the reply's `systemTime`
+(Unix time), or the session clock is off. `response` is the GraphQL reply as MultiViewer sent it. Other fields
+are ignored. Each poll gets the newest reply at that time, reduced to what the firmware's query and
+filter ask for, so a field that the firmware forgets to request is missing here too. The sample race,
+session and status controls are off meanwhile, but the faults in **Network and storage** apply.
+The recording starts with the first reply that gets through and runs on while others don't, so the position shown is
+that of the last reply the app got.
+
 ### Simulator tests
 
 ```sh
@@ -126,6 +154,8 @@ python -m pip install -r simulator/requirements.txt
 python -m playwright install chromium
 python simulator/smoke.py
 ```
+
+`python simulator/test_record.py` tests the recorder against a fake MultiViewer on this computer.
 
 CI runs all of this. When a test fails, its `simulator-frames` artifact has the redrawn frames.
 
