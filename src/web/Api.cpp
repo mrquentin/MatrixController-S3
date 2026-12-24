@@ -11,15 +11,12 @@ namespace {
     class ForeignPageHandler : public AsyncWebHandler {
     public:
         bool canHandle(AsyncWebServerRequest* request) const override {
-            // These change nothing. Foreign pages can send them, but browsers don't show them the answer
-            // (the SDK has an HTTP_GET too, with another value, hence the full names)
+            // These change no settings (at most, asking for the WiFi networks starts a new scan). Foreign
+            // pages can send them, but browsers don't show them the answer
             const WebRequestMethod method = request->method();
-            if (method == AsyncWebRequestMethod::HTTP_GET || method == AsyncWebRequestMethod::HTTP_HEAD ||
-                method == AsyncWebRequestMethod::HTTP_OPTIONS) return false;
-
-            // Browsers always name the page's origin on the others; curl and scripts have none to name
+            const bool readOnly = method == HTTP_GET || method == HTTP_HEAD || method == HTTP_OPTIONS;
             const AsyncWebHeader* origin = request->getHeader("Origin");
-            return origin && !isSameOrigin(origin->value().c_str(), request->host().c_str());
+            return isForeignChange(readOnly, origin ? origin->value().c_str() : nullptr, request->host().c_str());
         }
 
         void handleRequest(AsyncWebServerRequest* request) override {

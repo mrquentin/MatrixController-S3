@@ -63,3 +63,7 @@ bool isSameOrigin(std::string_view origin, const std::string_view host) {
     return parseAddress(origin, defaultPort, page) && parseAddress(host, defaultPort, board) &&
            page.port == board.port && equalIgnoringCase(page.host, board.host);
 }
+
+bool isForeignChange(const bool readOnly, const char* origin, const std::string_view host) {
+    return !readOnly && origin && !isSameOrigin(origin, host);
+}

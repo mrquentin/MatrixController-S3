@@ -58,6 +58,8 @@ export default defineConfig({
   // whose Origin and Host differ (src/web/Origin.cpp), so the browser's Host has to be passed on too:
   // the short form ('/api': 'http://...') turns changeOrigin on, which replaces it
   server: {
+    // By default Vite lets every page on localhost read the answers, the board's included
+    cors: false,
     proxy: {
       '/api': { target: 'http://matrixcontroller.local/', changeOrigin: false },
       '/ws': { target: 'ws://matrixcontroller.local/', ws: true },

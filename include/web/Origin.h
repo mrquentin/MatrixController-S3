@@ -13,4 +13,8 @@
 /// proxy the page is https while the board sees http. No Arduino dependencies, so it's unit tested.
 bool isSameOrigin(std::string_view origin, std::string_view host);
 
+/// True if a request comes from another site's page and could change something. origin is nullptr
+/// without an Origin header: browsers always send one with these, curl and scripts have none to name.
+bool isForeignChange(bool readOnly, const char* origin, std::string_view host);
+
 #endif

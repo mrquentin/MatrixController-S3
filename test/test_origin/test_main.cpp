@@ -88,6 +88,20 @@ void test_malformed_ports_are_foreign() {
     TEST_ASSERT_FALSE(isSameOrigin("http://192.168.1.5:65616", "192.168.1.5"));
     TEST_ASSERT_FALSE(isSameOrigin("http://192.168.1.5:4294967376", "192.168.1.5"));
     TEST_ASSERT_FALSE(isSameOrigin("http://192.168.1.5", "192.168.1.5:http"));
+    // Not even when both say the same
+    TEST_ASSERT_FALSE(isSameOrigin("http://192.168.1.5:65616", "192.168.1.5:65616"));
+    TEST_ASSERT_FALSE(isSameOrigin("http://192.168.1.5:", "192.168.1.5:"));
+}
+
+void test_only_changes_from_other_sites_are_refused() {
+    constexpr const char* Board = "matrixcontroller.local";
+    TEST_ASSERT_TRUE(isForeignChange(false, "http://example.com", Board));
+    TEST_ASSERT_TRUE(isForeignChange(false, "null", Board));
+    TEST_ASSERT_TRUE(isForeignChange(false, "", Board));
+    TEST_ASSERT_FALSE(isForeignChange(false, "http://matrixcontroller.local", Board));
+    // No Origin header: curl, scripts
+    TEST_ASSERT_FALSE(isForeignChange(false, nullptr, Board));
+    TEST_ASSERT_FALSE(isForeignChange(true, "http://example.com", Board));
 }
 
 int main() {
@@ -102,5 +116,6 @@ int main() {
     RUN_TEST(test_null_and_missing_values_are_foreign);
     RUN_TEST(test_malformed_origins_are_foreign);
     RUN_TEST(test_malformed_ports_are_foreign);
+    RUN_TEST(test_only_changes_from_other_sites_are_refused);
     return UNITY_END();
 }
