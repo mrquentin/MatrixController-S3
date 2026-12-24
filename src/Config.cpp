@@ -15,6 +15,7 @@ void Config::load() {
 }
 
 bool Config::update(const JsonObjectConst json) {
+    std::lock_guard updating(_updating);
     JsonDocument doc;
     {
         std::lock_guard lock(_mutex);

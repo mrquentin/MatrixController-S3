@@ -28,6 +28,10 @@ public:
 
 private:
     const char* _filePath;
+    // Held by update() until the file is written, so that the latest settings are also the last ones
+    // saved. Always taken before _mutex and Storage's own
+    std::mutex _updating;
+    // Only held to copy the settings, never while writing: get() is called by the loop task
     mutable std::mutex _mutex;
     SystemSettings _settings;
     std::atomic<uint32_t> _revision{0};

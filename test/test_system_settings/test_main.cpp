@@ -31,33 +31,48 @@ namespace {
         return json;
     }
 
-    void assertSame(const SystemSettings& expected, const SystemSettings& actual) {
-        TEST_ASSERT_EQUAL_STRING(toJson(expected).c_str(), toJson(actual).c_str());
+    void assertFields(const SystemSettings& settings, const bool debug, const char* timezone, const int brightness,
+                      const bool doubleBuffer, const OrientationMode orientation) {
+        TEST_ASSERT_EQUAL(debug, settings.debug);
+        TEST_ASSERT_EQUAL_STRING(timezone, settings.timezone.c_str());
+        TEST_ASSERT_EQUAL(brightness, settings.display.brightness);
+        TEST_ASSERT_EQUAL(doubleBuffer, settings.display.doubleBuffer);
+        TEST_ASSERT_EQUAL(static_cast<int>(orientation), static_cast<int>(settings.display.orientation));
     }
 }
 
-void test_an_empty_file_gives_the_defaults() {
+void test_a_missing_file_gives_the_defaults() {
     SystemSettings settings;
     readSettings(settings, JsonObjectConst());
-    assertSame(SystemSettings(), settings);
-    TEST_ASSERT_TRUE(settings.debug);
-    TEST_ASSERT_EQUAL_STRING("UTC0", settings.timezone.c_str());
-    TEST_ASSERT_EQUAL(MaxBrightness, settings.display.brightness);
+    assertFields(settings, true, "UTC0", 128, true, OrientationMode::Auto);
+}
+
+void test_reads_every_setting() {
+    SystemSettings settings;
+    apply(settings, R"({"debug":false,"timezone":"JST-9","display":{"brightness":40,"doubleBuffer":false,"orientation":"upsideDown"}})");
+    assertFields(settings, false, "JST-9", 40, false, OrientationMode::UpsideDown);
+}
+
+void test_writes_every_setting() {
+    TEST_ASSERT_EQUAL_STRING(
+        R"({"debug":false,"timezone":"JST-9","display":{"brightness":40,"doubleBuffer":false,"orientation":"upsideDown"}})",
+        toJson(customized()).c_str());
 }
 
 void test_missing_settings_keep_their_value() {
     SystemSettings settings = customized();
     apply(settings, "{}");
-    assertSame(customized(), settings);
-
+    assertFields(settings, false, "JST-9", 40, false, OrientationMode::UpsideDown);
     apply(settings, R"({"debug":true})");
-    SystemSettings expected = customized();
-    expected.debug = true;
-    assertSame(expected, settings);
-
+    assertFields(settings, true, "JST-9", 40, false, OrientationMode::UpsideDown);
+    apply(settings, R"({"timezone":"EST5EDT"})");
+    assertFields(settings, true, "EST5EDT", 40, false, OrientationMode::UpsideDown);
     apply(settings, R"({"display":{"brightness":90}})");
-    expected.display.brightness = 90;
-    assertSame(expected, settings);
+    assertFields(settings, true, "EST5EDT", 90, false, OrientationMode::UpsideDown);
+    apply(settings, R"({"display":{"doubleBuffer":true}})");
+    assertFields(settings, true, "EST5EDT", 90, true, OrientationMode::UpsideDown);
+    apply(settings, R"({"display":{"orientation":"upright"}})");
+    assertFields(settings, true, "EST5EDT", 90, true, OrientationMode::Upright);
 }
 
 void test_wrong_types_keep_their_value() {
@@ -68,28 +83,25 @@ void test_wrong_types_keep_their_value() {
                             "[]", "[1]", "5", "\"text\"", "null"}) {
         SystemSettings settings = customized();
         apply(settings, bad);
-        assertSame(customized(), settings);
+        assertFields(settings, false, "JST-9", 40, false, OrientationMode::UpsideDown);
     }
 }
 
 void test_brightness_is_limited() {
-    SystemSettings settings = customized();
-    apply(settings, R"({"display":{"brightness":200}})");
-    TEST_ASSERT_EQUAL(MaxBrightness, settings.display.brightness);
-}
-
-void test_read_after_write_round_trips() {
-    SystemSettings restored;
-    apply(restored, toJson(customized()).c_str());
-    assertSame(customized(), restored);
+    for (const char* json : {R"({"display":{"brightness":129}})", R"({"display":{"brightness":255}})"}) {
+        SystemSettings settings = customized();
+        apply(settings, json);
+        TEST_ASSERT_EQUAL(128, settings.display.brightness);
+    }
 }
 
 int main() {
     UNITY_BEGIN();
-    RUN_TEST(test_an_empty_file_gives_the_defaults);
+    RUN_TEST(test_a_missing_file_gives_the_defaults);
+    RUN_TEST(test_reads_every_setting);
+    RUN_TEST(test_writes_every_setting);
     RUN_TEST(test_missing_settings_keep_their_value);
     RUN_TEST(test_wrong_types_keep_their_value);
     RUN_TEST(test_brightness_is_limited);
-    RUN_TEST(test_read_after_write_round_trips);
     return UNITY_END();
 }

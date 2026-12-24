@@ -26,7 +26,7 @@ export interface SystemStatus {
 }
 
 // Whether the board can keep its settings, see Storage::Status on the board
-export type StorageStatus = 'ok' | 'incomplete' | 'damaged' | 'unavailable' | 'replacing';
+export type StorageStatus = 'ok' | 'badFile' | 'incomplete' | 'damaged' | 'unavailable' | 'replacing';
 
 // Which way up the panel is shown, and the accelerometer reading behind it
 export interface OrientationStatus {

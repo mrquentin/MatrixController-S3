@@ -11,6 +11,8 @@
 #include <esp_partition.h>
 #include "LittleFsLayout.h"
 #include "Log.h"
+#include "Nvs.h"
+#include "StorageRules.h"
 
 namespace {
     constexpr const char* MountPoint = "/littlefs";
@@ -24,38 +26,38 @@ namespace {
     // could wait for another task
     std::mutex mutex;
     std::atomic<Storage::Status> current{Storage::Status::Unavailable};
-    // Stays set until the restart: a later upload that fails early doesn't bring the files back
-    bool partlyWritten = false;
+    // The status before the upload that is replacing the files
+    Storage::Status beforeUpload = Storage::Status::Unavailable;
+
+    // Set in NVS, which a files upload doesn't touch, once this board has had a working file system
+    constexpr const char* NvsSpace = "storage";
+    constexpr const char* UsedKey = "used";
 
     bool mount(const bool formatOnFail) {
-        return LittleFS.begin(formatOnFail, MountPoint, MaxOpenFiles, PartitionLabel);
+        if (!LittleFS.begin(formatOnFail, MountPoint, MaxOpenFiles, PartitionLabel)) return false;
+        // Tried again at the next boot if it can't be saved
+        if (Nvs::find(NvsSpace, UsedKey) != Nvs::Lookup::Present) Nvs::write(NvsSpace, UsedKey, "1");
+        return true;
     }
 
-    bool isMounted() {
-        const Storage::Status status = current;
-        return status == Storage::Status::Ok || status == Storage::Status::Incomplete;
-    }
-
-    /// Finds out what to do about a file system that doesn't mount, from what's in the flash.
-    Storage::Status recover() {
+    /// Reads the start of the first two blocks, HeadLength bytes each.
+    bool readHeads(uint8_t* first, uint8_t* second) {
         const esp_partition_t* partition =
             esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, PartitionLabel);
-        uint8_t first[LittleFsLayout::HeadLength];
-        uint8_t second[LittleFsLayout::HeadLength];
-        if (!partition || esp_partition_read(partition, 0, first, sizeof(first)) != ESP_OK
-            || esp_partition_read(partition, LittleFsLayout::BlockSize, second, sizeof(second)) != ESP_OK) {
-            LOGF("Storage: can't read the \"%s\" partition, running without storage\n", PartitionLabel);
-            return Storage::Status::Unavailable;
-        }
-        if (LittleFsLayout::hasSuperblock(first, second)) {
-            LOGF("Storage: damaged, running without it. Not formatted, as its files may be recoverable\n");
-            return Storage::Status::Damaged;
-        }
+        return partition && esp_partition_read(partition, 0, first, LittleFsLayout::HeadLength) == ESP_OK
+            && esp_partition_read(partition, LittleFsLayout::BlockSize, second, LittleFsLayout::HeadLength) == ESP_OK;
+    }
 
-        LOGF("Storage: no file system yet, formatting\n");
-        if (mount(true)) return Storage::Status::Ok;
-        LOGF("Storage: formatting failed, running without storage\n");
-        return Storage::Status::Unavailable;
+    /// Reads a whole file. Returns 0, or the errno of what went wrong.
+    int readFile(const std::string& path, std::string& content) {
+        FILE* file = fopen(path.c_str(), "r");
+        if (!file) return errno;
+        char buffer[256];
+        size_t length;
+        while ((length = fread(buffer, 1, sizeof(buffer), file)) > 0) content.append(buffer, length);
+        const int error = ferror(file) ? errno : 0;
+        fclose(file);
+        return error;
     }
 
     /// Uses stdio rather than LittleFS's File: that one buffers what it's given and doesn't tell when
@@ -73,22 +75,54 @@ namespace {
 namespace Storage {
     void begin() {
         std::lock_guard lock(mutex);
-        current = mount(false) ? Status::Ok : recover();
+        const bool mounted = mount(false);
+        uint8_t first[LittleFsLayout::HeadLength];
+        uint8_t second[LittleFsLayout::HeadLength];
+        const bool readable = !mounted && readHeads(first, second);
+        const bool superblock = readable && LittleFsLayout::hasSuperblock(first, second);
+
+        switch (StorageRules::atBoot(mounted, readable, superblock, Nvs::find(NvsSpace, UsedKey))) {
+            case StorageRules::BootAction::Use:
+                current = Status::Ok;
+                break;
+            case StorageRules::BootAction::Format:
+                LOGF("Storage: no file system yet, formatting\n");
+                current = mount(true) ? Status::Ok : Status::Unavailable;
+                break;
+            case StorageRules::BootAction::ReportDamaged:
+                current = Status::Damaged;
+                break;
+            case StorageRules::BootAction::ReportUnavailable:
+                current = Status::Unavailable;
+                break;
+        }
+        LOGF("Storage: %s\n", statusName());
     }
 
     bool load(const char* path, JsonDocument& doc) {
         std::lock_guard lock(mutex);
-        if (!isMounted()) return false;
+        if (!isUsable(current)) return false;
 
-        File file = LittleFS.open(path, FILE_READ);
-        if (!file) {
+        const std::string fullPath = std::string(MountPoint) + path;
+        std::string content;
+        const int error = readFile(fullPath, content);
+        if (error == ENOENT) {
             LOGF("Storage: no %s\n", path);
             return false;
         }
-        const DeserializationError error = deserializeJson(doc, file);
-        file.close();
-        if (error) LOGF("Storage: failed to read %s: %s\n", path, error.c_str());
-        return !error;
+        // What can't be read for another reason than memory is as bad as what can't be parsed
+        const StorageRules::Content result = error == 0 ? StorageRules::parse(content, doc)
+            : error == ENOMEM ? StorageRules::Content::OutOfMemory : StorageRules::Content::Bad;
+        if (result == StorageRules::Content::Valid) return true;
+
+        if (result == StorageRules::Content::Bad && rename(fullPath.c_str(), (fullPath + ".bad").c_str()) == 0) {
+            LOGF("Storage: %s is unreadable, kept as %s.bad\n", path, path);
+            current = Status::BadFile;
+        } else {
+            LOGF("Storage: can't read %s or set it aside, not saving anything until the restart\n", path);
+            current = Status::Unavailable;
+        }
+        return false;
     }
 
     bool save(const char* path, const JsonDocument& doc) {
@@ -103,7 +137,7 @@ namespace Storage {
         const std::string temporary = target + ".tmp";
 
         std::lock_guard lock(mutex);
-        if (!isMounted()) {
+        if (!isUsable(current)) {
             LOGF("Storage: %s, %s not saved\n", statusName(), path);
             return false;
         }
@@ -116,19 +150,15 @@ namespace Storage {
 
     void closeForUpload() {
         std::lock_guard lock(mutex);
+        beforeUpload = current;
         current = Status::Replacing;
         LittleFS.end();
     }
 
     void reopenAfterFailedUpload(const bool written) {
         std::lock_guard lock(mutex);
-        if (written) partlyWritten = true;
-        if (!mount(false)) {
-            LOGF("Storage: can't be mounted after the failed upload\n");
-            current = Status::Damaged;
-        } else {
-            current = partlyWritten ? Status::Incomplete : Status::Ok;
-        }
+        current = StorageRules::afterFailedUpload(mount(false), written, beforeUpload);
+        LOGF("Storage: %s after the failed upload\n", statusName());
     }
 
     Status status() {
@@ -138,6 +168,7 @@ namespace Storage {
     const char* statusName() {
         switch (status()) {
             case Status::Ok: return "ok";
+            case Status::BadFile: return "badFile";
             case Status::Incomplete: return "incomplete";
             case Status::Damaged: return "damaged";
             case Status::Replacing: return "replacing";
@@ -149,7 +180,7 @@ namespace Storage {
     const char* notSavedMessage() {
         switch (status()) {
             case Status::Replacing:
-                return "Applied, but couldn't be saved: the files are being replaced. Try again after the restart";
+                return "Applied, but couldn't be saved: the files are being replaced. Try again once the upload has finished";
             case Status::Damaged:
             case Status::Unavailable:
                 return "Applied, but couldn't be saved: the storage isn't working, see the Status page";

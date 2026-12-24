@@ -111,6 +111,7 @@ FirmwareUpdate::Start FirmwareUpdate::begin(const UpdateSource source, const siz
     if (!slot) return {0, "No app slot to install into"};
     if (size > slot->size) return {0, "Too large for the app slot"};
 
+    const auto starting = holdStarts();
     const uint32_t attempt = claim(source, size, false);
     if (attempt == 0) return {0, "Another update is running"};
     _headLength = 0;
@@ -199,8 +200,8 @@ void FirmwareUpdate::installed() {
 }
 
 void FirmwareUpdate::fail(const char* reason) {
-    // ArduinoOTA has stopped writing by the time it reports an error, so this only ever ends
-    // our own writes
+    // ArduinoOTA is done with Update by the time complete() is called, so this only ever ends our own
+    // writes
     if (Update.isRunning()) Update.abort();
     strlcpy(_error, reason, sizeof(_error));
     LOGF("Update: failed, %s\n", reason);

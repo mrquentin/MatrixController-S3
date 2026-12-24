@@ -31,16 +31,18 @@ The panel and app settings are kept as JSON files on a LittleFS partition. The f
 so `pio run -t uploadfs` isn't needed: that replaces all saved settings with the files in `data/`.
 The WiFi network and the update password are kept elsewhere (NVS) and survive it.
 
-If the storage has a problem, the controller runs with default settings, can't save changes, and says
-so on the Status page (`storage` in `GET /api/system/status`):
+The Status page tells when the storage has a problem (`storage` in `GET /api/system/status`). While it's
+`damaged` or `unavailable`, the controller runs with default settings and changes are lost at the next
+restart.
 
 | `storage`     | Meaning and what to do |
 |---------------|------------------------|
 | `ok`          | Working |
-| `damaged`     | There is a file system but it can't be mounted. It's never formatted by itself, since its files may be recoverable: `esptool.py read_flash 0x450000 0x3B0000 storage.bin` copies it to a computer. If a restart doesn't help, `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi) replaces it |
-| `unavailable` | The partition can't be read or formatted. Restart, then flash again over USB with `pio run -t upload` |
-| `incomplete`  | A files upload over WiFi stopped part way. It still works, but saved settings may be gone after the next restart: upload again, or save the settings once more |
-| `replacing`   | A files upload is running, or done and waiting for the restart. Nothing can be saved until then |
+| `badFile`     | A settings file couldn't be read at start-up, so its settings are back to their defaults. The file is kept with `.bad` added to its name, until the next bad one. Set them again; shown until the restart |
+| `damaged`     | The file system can't be mounted, or is gone although this board has had one (NVS remembers), as after a files upload cut off early or after running other firmware. It's never formatted by itself, since its files may be recoverable: `esptool.py read_flash 0x450000 0x3B0000 storage.bin` copies it to a computer. If a restart doesn't help, `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi) replaces it |
+| `unavailable` | The partition or a file on it can't be read, or formatting failed. Restart, then flash again over USB with `pio run -t upload` |
+| `incomplete`  | A files upload over WiFi stopped part way. It still works, but saved settings may be gone after the next restart: upload again, or change and save one setting under Settings and one in an app |
+| `replacing`   | A files upload is running, or done and waiting for the restart. Nothing can be saved meanwhile |
 
 ## Android app
 

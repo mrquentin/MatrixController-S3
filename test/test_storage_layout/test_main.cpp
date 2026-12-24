@@ -39,7 +39,7 @@ void test_ignores_a_damaged_revision_and_tag() {
     TEST_ASSERT_TRUE(hasSuperblock(damaged, Erased.bytes));
 }
 
-void test_blank_flash_has_none() {
+void test_erased_flash_has_none() {
     TEST_ASSERT_FALSE(hasSuperblock(Erased.bytes, Erased.bytes));
     TEST_ASSERT_FALSE(hasSuperblock(Zeroed.bytes, Zeroed.bytes));
 }
@@ -61,7 +61,7 @@ int main() {
     RUN_TEST(test_finds_a_file_system);
     RUN_TEST(test_one_copy_is_enough);
     RUN_TEST(test_ignores_a_damaged_revision_and_tag);
-    RUN_TEST(test_blank_flash_has_none);
+    RUN_TEST(test_erased_flash_has_none);
     RUN_TEST(test_a_fat_image_has_none);
     RUN_TEST(test_the_text_elsewhere_does_not_count);
     return UNITY_END();

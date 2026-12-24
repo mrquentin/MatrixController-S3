@@ -15,7 +15,7 @@ struct SystemSettings {
 };
 
 /// Changes the settings that json has a usable value for. Ones that are missing or of the wrong type
-/// keep their value, and a brightness above the limit is lowered to it.
+/// keep their value, as does a brightness that isn't 0 to 255. One above MaxBrightness is lowered to it.
 void readSettings(SystemSettings& settings, JsonObjectConst json);
 /// Writes all settings into json, in the form readSettings() takes.
 void writeSettings(const SystemSettings& settings, JsonObject json);

@@ -37,13 +37,19 @@ export const TIMEZONES = [
 
 // What's wrong with the board's storage and how to get it working again. See "Settings storage" in README.md
 export const STORAGE_PROBLEMS: Record<Exclude<StorageStatus, 'ok'>, {title: string, message: string}> = {
+    badFile: {
+        title: 'Some settings were reset',
+        message: 'A settings file couldn\'t be read, so the settings in it are back to their defaults. The unreadable file '
+            + 'is kept on the controller. Check your settings and apps, and set them again.',
+    },
     incomplete: {
         title: 'A files upload didn\'t finish',
-        message: 'Saved settings may be gone after the next restart. Run the upload again from PlatformIO, or save your settings once more.',
+        message: 'Saved settings may be gone after the next restart. Run the upload again from PlatformIO, '
+            + 'or change and save one setting under Settings and one in an app.',
     },
     damaged: {
         title: 'Settings can\'t be read or saved',
-        message: 'The storage is damaged, so changes are lost at the next restart. Restart the controller first. If this '
+        message: 'The files on the controller can\'t be opened, so changes are lost at the next restart. Restart the controller first. If this '
             + 'stays, run "pio run -t uploadfs" over USB or "pio run -e ota -t uploadfs" over WiFi. That resets the '
             + 'panel and app settings; the WiFi network and update password are kept.',
     },

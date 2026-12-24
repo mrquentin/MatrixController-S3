@@ -18,8 +18,8 @@ namespace LittleFsLayout {
     constexpr size_t HeadLength = 16;
 
     /// True if either block, given by its first HeadLength bytes, holds a superblock. One is enough:
-    /// a crash or bad flash can damage the other, and the files may still be recoverable. False means
-    /// no LittleFS was ever there: blank flash, or something else such as the factory's FAT image.
+    /// a crash or bad flash can damage the other, and the files may still be recoverable. False
+    /// doesn't mean there never was one: a files upload erases both blocks before it writes them.
     inline bool hasSuperblock(const uint8_t* firstBlock, const uint8_t* secondBlock) {
         constexpr char Magic[] = "littlefs";
         static_assert(MagicOffset + sizeof(Magic) - 1 == HeadLength, "the magic must be within the bytes read");
