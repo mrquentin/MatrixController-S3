@@ -11,6 +11,8 @@ void addWebUiRoutes(AsyncWebServer& server) {
         });
     }
 
+    // Open to other sites' pages, unlike the API's changes (see refuseForeignPages): it sends nothing and
+    // ignores what it's sent. Browsers let any page connect, so check the Origin before that changes
     static AsyncWebSocket socket("/ws");
     server.addHandler(&socket);
 }

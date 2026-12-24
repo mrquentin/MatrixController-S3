@@ -121,7 +121,7 @@ void addUpdateRoutes(AsyncWebServer& server, FirmwareUpdate& update, NetworkUplo
     });
 
     // Body: {"current": "...", "password": "..."}. current is only needed when one is set already
-    server.addHandler(new AsyncCallbackJsonWebHandler("/api/system/update/password", [&networkUpload](AsyncWebServerRequest* request, JsonVariant& json) {
+    server.on("/api/system/update/password", HTTP_POST, [&networkUpload](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         const std::string password = json["password"] | "";
         if (!UpdatePassword::isValid(password)) {
@@ -144,7 +144,7 @@ void addUpdateRoutes(AsyncWebServer& server, FirmwareUpdate& update, NetworkUplo
         UpdatePassword::set(password);
         networkUpload.passwordChanged();
         sendOk(request);
-    }));
+    });
 
     if (ReleaseUpdate::available()) addReleaseRoutes(server, releases);
 

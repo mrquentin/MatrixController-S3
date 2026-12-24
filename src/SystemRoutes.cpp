@@ -26,14 +26,14 @@ void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& conf
 
     // Body: the whole config, as GET gives it. Applies without a restart, except for what the
     // panel only reads at start-up (see DisplayConfig)
-    server.addHandler(new AsyncCallbackJsonWebHandler("/api/system/config", [&config](AsyncWebServerRequest* request, JsonVariant& json) {
+    server.on("/api/system/config", HTTP_POST, [&config](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         if (config.update(json.as<JsonObjectConst>())) {
             sendOk(request);
         } else {
             sendError(request, 500, "Applied, but couldn't be saved: they're lost at the next restart");
         }
-    }));
+    });
 
     server.on("/api/system/restart", HTTP_POST, [&system](AsyncWebServerRequest* request) {
         LOGF("Request to %s\n", request->url().c_str());

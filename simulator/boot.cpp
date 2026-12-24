@@ -113,7 +113,7 @@ void SystemClock::begin(const std::string&) {}
 void SystemClock::setTimezone(const std::string&) {}
 
 // The web server and updates: nothing can reach the simulated board
-void allowCrossOrigin(AsyncWebServer&) {}
+void refuseForeignPages(AsyncWebServer&) {}
 void addWebUiRoutes(AsyncWebServer&) {}
 void addSystemRoutes(AsyncWebServer&, SystemManager&, Config&, const AutoOrientation&, const FrameStats&) {}
 void addMirrorRoutes(AsyncWebServer&, FrameMirror&) {}

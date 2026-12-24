@@ -46,6 +46,8 @@ export default defineConfig({
       gzipForFirmware()
   ],
   resolve: {
+    // The component tests need the browser's Svelte, vitest picks the server's
+    ...(process.env.VITEST ? { conditions: ['browser'] } : {}),
     alias: {
       '$lib': path.resolve(import.meta.dirname, './src/lib')
     }
@@ -54,10 +56,14 @@ export default defineConfig({
     emptyOutDir: true,
     target: 'esnext',
   },
-  // npm run dev talks to the board at its mDNS name (include/net/Hostname.h)
+  // npm run dev talks to the board at its mDNS name (include/net/Hostname.h). The board refuses changes
+  // whose Origin and Host differ (src/web/Origin.cpp), so the browser's Host has to be passed on too:
+  // the short form ('/api': 'http://...') turns changeOrigin on, which replaces it
   server: {
+    // By default Vite lets every page on localhost read the answers, the board's included
+    cors: false,
     proxy: {
-      '/api': 'http://matrixcontroller.local/',
+      '/api': { target: 'http://matrixcontroller.local/', changeOrigin: false },
       '/ws': { target: 'ws://matrixcontroller.local/', ws: true },
     }
   }

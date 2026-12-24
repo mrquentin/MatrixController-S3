@@ -101,7 +101,7 @@ describe('starting', () => {
     it('shows the same at any speed, and waits while paused', async () => {
         // Just before and after the picture changes: connecting, its second dot, "No WiFi", the restart
         // into setup mode and its screen
-        const changes = [3000, 3400, 5500, 7500, 10_500]
+        const changes = [3000, 3400, 5550, 7550, 10_550]
         const times = changes.flatMap(ms => [ms - 1, ms])
         board.controls.network = 'wrongPassword'
         await restart()
@@ -138,7 +138,7 @@ describe('starting', () => {
 
 describe('setup mode', () => {
     it.each([
-        ['wrongPassword', 5500],
+        ['wrongPassword', 5550],
         ['notFound', 18_000],
     ] as const)('follows when the network answers %s', async (network, givesUpAt) => {
         board.controls.network = network
@@ -192,6 +192,19 @@ describe('setup mode', () => {
         expect(board.status.stage).toBe('apps')
     })
 
+    it('tries the saved network again when nobody uses it for 3 minutes', async () => {
+        const waiting = await enterSetupMode()
+        board.controls.phone = true
+        expect(await runTo(clock + 200_000, 100)).not.toBe(waiting)
+        expect(board.status.stage).toBe('setup')
+
+        board.controls.phone = false
+        board.controls.network = 'joins'
+        expect(await runTo(clock + 179_000, 100)).toBe(waiting)
+        await runTo(clock + 15_000, 100)
+        expect(board.status.stage).toBe('apps')
+    })
+
     it('starts without the phone that was there before', async () => {
         const waiting = await enterSetupMode()
         board.controls.phone = true
@@ -233,10 +246,10 @@ describe('on a slow computer', () => {
     it('restarts into setup mode without skipping anything', async () => {
         board.controls.network = 'wrongPassword'
         const testPattern = await restart()
-        const noWifi = await runTo(7499)
+        const noWifi = await runTo(7549)
         const release = holdLoading()
-        // The board restarts at 7500, 10 ms before this frame
-        drawTo(7510)
+        // The board restarts at 7550, 10 ms before this frame
+        drawTo(7560)
         drawTo(20_000)
         expect(see(20_000)).toBe(noWifi)
         release()
