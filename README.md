@@ -132,6 +132,19 @@ session and status controls are off meanwhile, but the faults in **Network and s
 The recording starts with the first reply that gets through and runs on while others don't, so the position shown is
 that of the last reply the app got.
 
+### Pictures from the command line
+
+`simulator/shot.mjs` saves what the panel shows at chosen moments as PNG files, without a browser. The same
+command always gives the same pictures, so they can be compared before and after a change:
+
+```sh
+python simulator/build.py
+node simulator/shot.mjs --app f1 --session q2 --at 5000,65000    # into simulator/shots/
+node simulator/shot.mjs --help
+```
+
+AI coding agents find how to check a firmware change with it in `.claude/skills/validate-firmware/SKILL.md`.
+
 ### Simulator tests
 
 ```sh
