@@ -169,10 +169,11 @@ describe('weather answers', () => {
         const panel = await start('weather')
         const sunny = panel.at(0)
         panel.faults({weather: REPLY.unreachable})
-        panel.weather = 71 // asks for the weather again, like the refresh every 15 minutes
-        expect(panel.at(16 * 60_000)).toEqual(sunny)
+        panel.weather = 71 // asks for the weather again in the next frame, at 10
+        expect(panel.at(10)).toEqual(sunny)
         panel.faults()
-        expect(panel.at(32 * 60_000)).not.toEqual(sunny)
+        expect(panel.at(60_000)).toEqual(sunny)
+        expect(panel.at(60_010)).not.toEqual(sunny) // tries again after a minute
     })
 })
 
