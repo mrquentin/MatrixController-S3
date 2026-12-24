@@ -6,19 +6,22 @@
     const weatherReplies = [...replies, [4, 'City not found'], [5, 'Forecast unavailable']] as const
     const raceReplies = [...replies, [6, 'No session']] as const
 
+    const MAX_DELAY = 600_000
+
     let latency = $state<number | null>(0)
     let weather = $state(0)
     let race = $state(0)
     let storage = $state(0)
+    const faulty = $derived(!!(latency || weather || race || storage))
 
     // Also runs before the first frame, so nothing is requested with other settings
-    $effect(() => setFaults(Math.max(0, latency ?? 0), weather, race, storage))
+    $effect(() => setFaults(Math.min(Math.max(0, latency ?? 0), MAX_DELAY), weather, race, storage))
 </script>
 
 <details>
-    <summary>Network and storage</summary>
+    <summary>Network and storage{faulty ? ' (active)' : ''}</summary>
     <div>
-        <label>Network delay (ms) <input type="number" min="0" step="100" bind:value={latency}/></label>
+        <label>Network delay (ms) <input type="number" min="0" max={MAX_DELAY} step="100" bind:value={latency}/></label>
         <label>Weather service
             <select bind:value={weather}>
                 {#each weatherReplies as [value, name]}<option {value}>{name}</option>{/each}

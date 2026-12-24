@@ -65,9 +65,13 @@ with sync_playwright() as playwright:
     page.get_by_text("Network and storage").click()
     page.get_by_label("Network delay (ms)").fill("60000")
     page.get_by_label("Playback speed").select_option(label="10×")
+    # Paused, so that the request can't time out before its screen is captured
+    button("Pause").click()
+    text = frame()
     button("Show F1 on the panel").click()
-    page.get_by_label("Sample race").wait_for()
+    changed(text)
     connecting = frame()
+    button("Resume").click()
     changed(connecting)  # MultiViewer's 3 s timeout, well before the delay
     page.get_by_label("Saving settings").select_option(label="Can't open the file")
     button("Show Weather on the panel").click()

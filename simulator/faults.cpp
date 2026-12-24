@@ -18,10 +18,10 @@ namespace {
     constexpr int ReadTimeout = -11;
 }
 
-bool networkAnswers(const String& url, const uint32_t timeoutMs, int& status) {
+bool networkAnswers(const Service service, const String& url, const uint32_t timeoutMs, int& status) {
     // Decided when the request is sent, whatever is chosen while it is on its way
     const bool geocoding = url.find("geocoding-api.") != String::npos;
-    const Reply reply = url.find("open-meteo.com") != String::npos ? weatherReply : raceReply;
+    const Reply reply = service == Service::Weather ? weatherReply : raceReply;
     const bool late = reply == Reply::Timeout || latency > timeoutMs;
     vTaskDelay(late ? timeoutMs : latency);
 

@@ -26,8 +26,8 @@ public:
 
 private:
     std::fstream stream;
-    // A full flash takes the start of the file: less than any saved settings
-    size_t room = storageFault == StorageFault::ShortWrite ? 32 : SIZE_MAX;
+    // Opening for writing empties the file, and littlefs keeps nothing of a write that fails
+    size_t room = storageFault == StorageFault::ShortWrite ? 0 : SIZE_MAX;
 };
 
 constexpr auto FILE_READ = std::ios::in;

@@ -105,6 +105,14 @@ describe('a slow network', () => {
         expect(panel.text(3010)).toContain('Montreal')
     })
 
+    it('answers a request as things were when it was sent', async () => {
+        const panel = await start('f1', {latency: 1000})
+        panel.at(500)
+        panel.faults({race: REPLY.unreachable})
+        expect(panel.text(990)).toEqual(CONNECTING)
+        expect(panel.text(1000)).toContain('Canadian GP')
+    })
+
     it('drops an answer for settings that changed meanwhile, then asks again', async () => {
         const panel = await start('weather', {latency: 1000})
         panel.at(500)
@@ -158,9 +166,12 @@ describe('weather answers', () => {
 
     it('keeps the last weather when a refresh fails', async () => {
         const panel = await start('weather')
-        const before = panel.at(0)
+        const sunny = panel.at(0)
         panel.faults({weather: REPLY.unreachable})
-        expect(panel.at(16 * 60_000)).toEqual(before)
+        panel.weather = 71 // asks for the weather again, like the refresh every 15 minutes
+        expect(panel.at(16 * 60_000)).toEqual(sunny)
+        panel.faults()
+        expect(panel.at(32 * 60_000)).not.toEqual(sunny)
     })
 })
 
@@ -187,6 +198,12 @@ describe('MultiViewer answers', () => {
         expect(panel.text(1000)).toContain('Canadian GP')
     })
 
+    it("doesn't follow the weather service, whatever the PC is called", async () => {
+        const panel = await start('f1', {weather: REPLY.unreachable})
+        panel.configure('f1', {host: 'pc.open-meteo.com'})
+        expect(panel.text(10)).toContain('Canadian GP')
+    })
+
     it('keeps the race for 15 seconds without answers', async () => {
         const panel = await start('f1')
         panel.faults({race: REPLY.unreachable})
@@ -211,10 +228,12 @@ describe('failing storage', () => {
         expect(JSON.parse(panel.saved())).toMatchObject({active: 'weather', apps: {weather: {city: 'Oslo', units: 'fahrenheit'}}})
     })
 
-    it('saves everything again after the storage was full', async () => {
+    it('loses the saved settings when the storage is full, until they are saved again', async () => {
         const panel = await start('clock', {storage: STORAGE.shortWrite})
+        // The firmware doesn't notice that the write failed and answers with the new settings. That's
+        // a bug in AppManager::save(), so the answer isn't checked here.
         panel.configure('weather', {city: 'Oslo'})
-        expect(panel.saved()).not.toContain('Oslo')
+        expect(panel.saved()).toBe('')
         panel.faults()
         panel.configure('weather', {units: 'fahrenheit'})
         expect(JSON.parse(panel.saved()).apps.weather.city).toBe('Oslo')

@@ -89,7 +89,7 @@ void xTaskNotifyGive(const TaskHandle_t task) {
 }
 
 uint32_t ulTaskNotifyTake(BaseType_t, const TickType_t wait) {
-    if (current->notifications == 0) suspend(wait, true);
+    if (current->notifications == 0 && wait > 0) suspend(wait, true);
     const uint32_t count = current->notifications;
     current->notifications = 0;
     return count;

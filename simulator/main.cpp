@@ -63,7 +63,7 @@ String urlEncode(const char* text) { return text; }
 
 int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
     int status;
-    if (!networkAnswers(url, options.timeoutMs, status)) return status;
+    if (!networkAnswers(Service::Weather, url, options.timeoutMs, status)) return status;
     if (url.find("geocoding") != String::npos) {
         // Omit name so WeatherApp uses the configured city.
         doc["results"][0]["latitude"] = 45;
@@ -84,7 +84,7 @@ int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const H
 
 int postJson(const String& url, const String&, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
     int status;
-    if (!networkAnswers(url, options.timeoutMs, status)) return status;
+    if (!networkAnswers(Service::Race, url, options.timeoutMs, status)) return status;
     auto timing = doc["data"]["f1LiveTimingState"].to<JsonObject>();
     timing["SessionInfo"]["Meeting"]["Name"] = "Canadian Grand Prix";
     timing["SessionInfo"]["Type"] = "Race";

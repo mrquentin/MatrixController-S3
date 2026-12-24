@@ -36,10 +36,14 @@ Choose weather conditions, switch race flags, cycle through a sample sequence or
 **Network and storage** makes things go wrong. The network delay applies to each request, in the
 panel's time, so pausing or speeding up the panel does the same to a request on its way. Both services can
 answer with an error, time out (after the firmware's own timeout, which a longer delay also runs
-into) or be unreachable. The weather service can also not find the city or have no forecast, and
-MultiViewer can have no session. Saving settings can fail because the file can't be opened or the
-storage is full. Reloading the page then restores what was really saved. As on the board, a failed
-refresh leaves the last weather up, so change the city to see the error screens.
+into) or be unreachable, which means refused at once: for a PC that is switched off, use the timeout.
+The weather service can also not find the city or have no forecast, and
+MultiViewer can have no session. As on the board, a failed refresh leaves the last weather up, so
+change the city to see the error screens.
+
+Saving settings can fail because the file can't be opened, which is shown as an error, or because the
+storage is full. The firmware doesn't notice the second: it reports success, but the file is left
+empty. Reloading the page restores what was really saved, so every setting is then back to its default.
 
 WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board.
 
