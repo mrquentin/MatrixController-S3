@@ -67,7 +67,11 @@ namespace {
 }
 
 WeatherApp::WeatherApp() : _task("weather", TaskStackSize, [this] { refresh(); }) {
-    _task.setInterval(minutesToMs(_settings.refreshMinutes));
+    updateInterval();
+}
+
+void WeatherApp::updateInterval() {
+    _task.setInterval(_retrying ? RetryIntervalMs : minutesToMs(_settings.refreshMinutes));
 }
 
 void WeatherApp::settings(AppSettings& settings) {
@@ -80,7 +84,7 @@ void WeatherApp::settings(AppSettings& settings) {
                     {{"celsius", "Celsius (°C, km/h)"}, {"fahrenheit", "Fahrenheit (°F, mph)"}});
     settings.number("refreshMinutes", "Refresh every (minutes)", _settings.refreshMinutes, 5, 180);
 
-    if (_settings.refreshMinutes != before.refreshMinutes) _task.setInterval(minutesToMs(_settings.refreshMinutes));
+    if (_settings.refreshMinutes != before.refreshMinutes) updateInterval();
     if (!_settings.sameData(before)) {
         ++_generation;
         _status = _settings.city.empty() ? Status::NoCity : Status::Loading;
@@ -108,6 +112,8 @@ void WeatherApp::refresh() {
     // Results are dropped if the settings changed while the request was running
     const auto fail = [&](const Status status) {
         std::lock_guard lock(_mutex);
+        _retrying = status == Status::Unavailable;
+        updateInterval();
         if (generation != _generation) return;
         // A failed refresh keeps showing the last weather rather than an error
         if (status == Status::CityNotFound || _status != Status::Ready) _status = status;
@@ -125,7 +131,6 @@ void WeatherApp::refresh() {
                 return;
             case Lookup::Failed:
                 fail(Status::Unavailable);
-                _task.setInterval(RetryIntervalMs);
                 return;
         }
         _location = location;
@@ -137,19 +142,16 @@ void WeatherApp::refresh() {
     Weather weather;
     if (!fetchWeather(settings, _location, weather)) {
         fail(Status::Unavailable);
-        _task.setInterval(RetryIntervalMs);
         return;
     }
 
-    {
-        std::lock_guard lock(_mutex);
-        if (generation == _generation) {
-            _weather = weather;
-            _place = _location.name;
-            _status = Status::Ready;
-        }
-    }
-    _task.setInterval(minutesToMs(settings.refreshMinutes));
+    std::lock_guard lock(_mutex);
+    _retrying = false;
+    updateInterval();
+    if (generation != _generation) return;
+    _weather = weather;
+    _place = _location.name;
+    _status = Status::Ready;
 }
 
 WeatherApp::Lookup WeatherApp::findCity(const Settings& settings, Location& location) const {

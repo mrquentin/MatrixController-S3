@@ -62,6 +62,9 @@ private:
     Lookup findCity(const Settings& settings, Location& location) const;
     bool fetchWeather(const Settings& settings, const Location& location, Weather& weather) const;
 
+    /// Sets the time to the next refresh from the current settings. Call with _mutex locked.
+    void updateInterval();
+
     void renderReady(IDisplay& display) const;
 
     PeriodicTask _task;
@@ -70,6 +73,7 @@ private:
     mutable std::mutex _mutex;
     Settings _settings;
     uint32_t _generation = 0;  // bumped when a setting change makes the shown data outdated
+    bool _retrying = false;    // the last refresh failed, so the next one comes sooner
     Status _status = Status::NoCity;
     Weather _weather;
     std::string _place;
