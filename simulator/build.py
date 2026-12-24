@@ -57,8 +57,6 @@ sources = [
     *(f"src/apps/{name}.cpp" for name in apps.split()),
     *(f"src/display/{name}.cpp" for name in display.split()),
     *(f"src/{name}.cpp" for name in system.split()),
-    # Decides when setup mode tries the saved network again, on branches where it does
-    *(path.as_posix() for path in Path("src").glob("RestartPolicy.cpp")),
 ]
 
 

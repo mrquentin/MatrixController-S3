@@ -1,15 +1,14 @@
 <script lang="ts">
-    import {controls, restart, status} from './board.svelte'
+    import {chosenMode, controls, restart, status} from './board.svelte'
 
-    // Flip is the firmware's Flipped mode, so the button and the mode always agree
     let {flipped = $bindable()}: {flipped: boolean} = $props()
 
     function setMode(event: Event) {
         const mode = (event.currentTarget as HTMLSelectElement).value
-        flipped = mode === 'flipped'
+        flipped = mode === 'upsideDown'
         if (mode === 'auto' || mode === 'upright') controls.mode = mode
     }
-    const inG = (g: number) => g.toFixed(1).replace('-', '−')
+    const inG = (g = 0) => g.toFixed(1).replace('-', '−')
 </script>
 
 <div>
@@ -36,23 +35,23 @@
         </select>
     </label>
     <label>Orientation
-        <select value={flipped ? 'flipped' : controls.mode} onchange={setMode}>
+        <select value={chosenMode(flipped)} onchange={setMode}>
             <option value="auto">Auto</option>
             <option value="upright">Upright</option>
-            <option value="flipped">Flipped</option>
+            <option value="upsideDown">Flipped</option>
         </select>
     </label>
 </div>
 <p>
-    {#if status.reading}
-        {@const [x, y, z] = status.reading}
-        Accelerometer x {inG(x)} · y {inG(y)} · z {inG(z)} g
+    {#if status.orientation.sensor}
+        Accelerometer x {inG(status.orientation.x)} · y {inG(status.orientation.y)} · z {inG(status.orientation.z)} g
     {:else}
-        No accelerometer
+        No accelerometer found at the start
     {/if}
-    · Drawn {status.upsideDown ? 'upside down' : 'upright'}
-    {#if status.stage === 'setup'}
-        <br/>In setup mode, a new orientation setting applies after a restart
+    · Drawn {status.orientation.upsideDown ? 'upside down' : 'upright'}
+    <!-- As on the board, which has no web UI to change it in until then -->
+    {#if status.stage !== 'apps' && status.orientation.mode !== chosenMode(flipped)}
+        <br/>The new orientation setting applies {status.stage === 'setup' ? 'after the next restart' : 'once the board has started'}
     {/if}
 </p>
 

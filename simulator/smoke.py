@@ -2,6 +2,7 @@
 from base64 import b64encode
 from importlib.metadata import version
 from pathlib import Path
+import re
 import time
 from playwright.sync_api import sync_playwright
 
@@ -11,6 +12,13 @@ if (found := f"playwright=={version('playwright')}") != wanted:
     raise SystemExit(f"The smoke test needs {wanted}, but {found} is installed (see README.md).")
 
 dist = Path(__file__).resolve().parents[1] / "ui/simulator/dist"
+encoder = Path(__file__).parent / "esp_qrcode"
+
+
+def words(text):
+    """A notice without its line breaks and comment signs."""
+    return " ".join(re.sub(r"^\s*(//|/?\*)", "", text, flags=re.M).split())
+
 
 # Returns a clip's length, how much its last frame looks like the panel now and like its own first frame:
 # the share of lit pixels they have in common, as compression shifts the colors. A recorded WebM file only
@@ -54,6 +62,24 @@ PLAY = """async clip => {
     return [length, likeness(last, lit(panel)), likeness(last, await seek(0)), last.includes(true)]
 }"""
 
+# Remembers a picture, to tell whether the panel shows it. The same picture's colors can differ by one, as
+# Chromium moves a canvas that is often read from the GPU to the CPU.
+REMEMBER = """async picture => {
+    const image = new Image()
+    image.src = picture
+    await image.decode()
+    const pixels = source => {
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d', {willReadFrequently: true})
+        ctx.drawImage(source, 0, 0)
+        return ctx.getImageData(0, 0, image.width, image.height).data
+    }
+    const remembered = pixels(image)
+    window.isShown = () => {
+        const panel = pixels(document.querySelector('canvas'))
+        return remembered.every((value, i) => Math.abs(value - panel[i]) < 4)
+    }
+}"""
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     page = browser.new_page()
@@ -70,8 +96,14 @@ with sync_playwright() as playwright:
     def frame():
         return page.locator("canvas").evaluate("c => c.toDataURL()")
 
+    # The waiting function mustn't be async: Playwright would take its promise for a yes
     def changed(previous):
-        page.wait_for_function("last => document.querySelector('canvas').toDataURL() !== last", arg=previous)
+        page.evaluate(REMEMBER, previous)
+        page.wait_for_function("!isShown()")
+
+    def shows(picture, **options):
+        page.evaluate(REMEMBER, picture)
+        page.wait_for_function("isShown()", **options)
 
     page.get_by_text("This browser, not a board").wait_for()
     assert not page.get_by_text("Live view").count()
@@ -170,15 +202,50 @@ with sync_playwright() as playwright:
     page.get_by_label("Sample weather").wait_for()
     page.reload()
     page.get_by_label("Sample race").wait_for()
+    button("Show Weather on the panel").click()
+    page.get_by_label("Sample weather").wait_for()
     page.get_by_label("Panel hangs").select_option(label="Upside down")
     page.get_by_text("Drawn upside down").wait_for()
+    # The weather stands still, so its picture tells when the panel is upright again and when the apps are back
+    weather = frame()
+    page.get_by_label("Panel hangs").select_option(label="Upright")
+    changed(weather)
+    shows(weather)
+
+    def restart():
+        page.wait_for_timeout(500)  # So that the clip starts with the weather
+        button("Restart").click()
+        page.wait_for_timeout(1000)
+
+    record("across a restart", restart, still=False)
+    page.get_by_label("Orientation").select_option(label="Upright")
+    page.get_by_text("once the board has started").wait_for()
+    page.get_by_label("Orientation").select_option(label="Auto")
     page.get_by_label("Playback speed").select_option(label="10×")
     page.get_by_label("WiFi").select_option(label="Wrong password")
     button("Restart").click()
-    page.get_by_label("Phone on setup network").check()
+    # Only there once the setup screen is
+    phone = page.get_by_label("Phone on setup network")
+    phone.wait_for(timeout=30000)
+    button("Flip").click()
+    page.get_by_text("after the next restart").wait_for()
+    button("Flip").click()
+    alone = frame()
+    phone.check()
+    changed(alone)
+    phone.uncheck()
+    shows(alone)
     page.get_by_label("WiFi").select_option(label="Joins")
     button("Restart").click()
-    page.get_by_label("Phone on setup network").wait_for(state="detached")
+    shows(weather, timeout=30000)
+    # The file contains the QR encoder, so it has to come with the notices in the encoder's sources
+    page.get_by_text("Licences", exact=True).click()
+    shown = words(page.get_by_text("Project Nayuki").inner_text())
+    for source, start, end in (("LICENSE-APACHE.txt", "Apache License", "limitations under the License."),
+                               ("esp_qrcode_main.c", "Espressif", "limitations under the License."),
+                               ("qrcodegen.c", "QR Code generator", "dealings in the Software.")):
+        text = words((encoder / source).read_text(encoding="utf-8"))
+        assert text[text.index(start):text.index(end) + len(end)] in shown, f"The page lacks the notice in {source}"
     assert not errors, errors
     browser.close()
-    print("Passed clock, weather, F1, scrolling text, clips, persistence, faults, orientation and setup mode")
+    print("Passed clock, weather, F1, scrolling text, clips, persistence, faults, orientation, restarts, setup mode and licences")

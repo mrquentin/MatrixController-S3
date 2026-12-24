@@ -42,11 +42,14 @@ namespace {
 
     // Made up: about how long the board takes to join or be turned down
     constexpr uint32_t AnswerMs = 2500;
+    // More than enough for the orientation to settle
+    constexpr uint32_t MaxCatchUpMs = 10000;
     uint32_t joiningSince = 0;
 
     uint32_t runUntil = 0;
     bool restarted = false;
     bool started = false;
+    uint32_t orientedMs = 0;  // how far orient() has come
 
     emscripten_fiber_t page, board;
     alignas(16) char boardStack[64 * 1024];
@@ -61,7 +64,8 @@ namespace {
 
 void delay(const uint32_t ms) {
     const uint32_t wake = elapsed + ms;
-    while (wake > runUntil) emscripten_fiber_swap(&board, &page);
+    // Signed: millis() starts over after 49 days
+    while (static_cast<int32_t>(wake - runUntil) > 0) emscripten_fiber_swap(&board, &page);
     elapsed = wake;
 }
 
@@ -144,9 +148,9 @@ extern "C" {
     }
 
     /// Saves the setting as the web UI does; the firmware applies it where it applies any other.
-    EMSCRIPTEN_KEEPALIVE void setOrientationMode(int mode) {
+    EMSCRIPTEN_KEEPALIVE void setOrientationMode(const char* mode) {
         JsonDocument settings;
-        settings["display"]["orientation"] = orientationModeName(static_cast<OrientationMode>(mode));
+        settings["display"]["orientation"] = mode;
         (void)config.update(settings.as<JsonObjectConst>());
     }
 
@@ -160,25 +164,37 @@ extern "C" {
         }
         runUntil = ms;
         if (!restarted) emscripten_fiber_swap(&page, &board);
+        orientedMs = elapsed;
     }
 
-    /// 0 while starting, 1 in setup mode, 2 once it's the apps' turn, 3 when the board restarts.
+    /// 0 while starting, 1 once the setup network is up, 2 once it's the apps' turn, 3 when the board restarts.
     EMSCRIPTEN_KEEPALIVE int boardState() {
-        return restarted ? 3 : appsDue ? 2 : setupMode ? 1 : 0;
+        return restarted ? 3 : appsDue ? 2 : CaptivePortal::started ? 1 : 0;
     }
     EMSCRIPTEN_KEEPALIVE uint32_t boardMillis() { return elapsed; }
     EMSCRIPTEN_KEEPALIVE const Color* boardPixels() { return MatrixPanel_I2S_DMA::shown; }
     EMSCRIPTEN_KEEPALIVE uint8_t* rtcMemory() { return __start_rtc_noinit; }
     EMSCRIPTEN_KEEPALIVE int rtcMemorySize() { return __stop_rtc_noinit - __start_rtc_noinit; }
 
-    /// loop()'s orientation steps, for while the page draws the apps itself.
+    /// loop()'s orientation steps up to ms, for while the page draws the apps itself. Every millisecond
+    /// like loop(), not once per frame of the page, or the panel would turn later on a slow computer.
     EMSCRIPTEN_KEEPALIVE void orient(uint32_t ms) {
         if (!started) {
             started = true;
             autoOrientation.begin(config.get().display.orientation);
         }
         applySavedConfig();
-        autoOrientation.update(ms);
+        if (ms - orientedMs > MaxCatchUpMs) orientedMs = ms - MaxCatchUpMs;
+        while (orientedMs != ms) autoOrientation.update(++orientedMs);
     }
-    EMSCRIPTEN_KEEPALIVE bool isUpsideDown() { return autoOrientation.current() == Orientation::UpsideDown; }
+
+    /// What the web UI's status page is told about the orientation.
+    EMSCRIPTEN_KEEPALIVE const char* describeOrientation() {
+        static std::string json;
+        JsonDocument status;
+        autoOrientation.describe(status.to<JsonObject>());
+        json.clear();
+        serializeJson(status, json);
+        return json.c_str();
+    }
 }

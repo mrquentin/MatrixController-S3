@@ -4,6 +4,7 @@
     import Alert from '$lib/Alert.svelte'
     import BoardControls from './BoardControls.svelte'
     import {active, screen} from './bridge'
+    import Licences from './Licences.svelte'
     import Faults from './Faults.svelte'
     import BrowserStats from './BrowserStats.svelte'
     import {measured} from './stats.svelte'
@@ -104,6 +105,7 @@
         <p>128 × 64 LEDs · Browser time · Settings saved on this device</p>
         <!-- Only on the development server with a board address (see vite.config.ts): the built file never uses the network -->
         {#if import.meta.env.DEV && import.meta.env.VITE_BOARD}<PanelMirror title="Real panel at {import.meta.env.VITE_BOARD}"/>{/if}
+        <Licences/>
     </section>
     <aside><Apps config={null}/></aside>
 </main>

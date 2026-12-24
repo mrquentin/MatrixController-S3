@@ -23,11 +23,12 @@ The simulator opens in your browser. Choose **Show** to switch apps or select an
 to edit its settings. Changes are stored locally in that browser. The panel can be flipped,
 paused, sped up, shown fullscreen, saved as a PNG or recorded in browsers with MediaRecorder.
 Keep the tab visible while recording: browsers stop drawing hidden tabs, so the clip freezes until you return.
-**Restart** shows what the panel does before the apps, see below.
+**Restart** shows what the panel does before the apps, see below. A recording carries on through it.
 Vite reloads UI edits automatically. Restart the command after changing C++.
 
 For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/index.html`
-in a browser. The file includes the WebAssembly and UI and works offline.
+in a browser. The file includes the WebAssembly and UI and works offline. As it also contains the QR
+encoder in `simulator/esp_qrcode/`, the page shows that library's notices under **Licences**.
 
 The simulator compiles AppManager, all four apps, their settings and drawing code from
 `src/`. The build puts `simulator/include/` first on the include path to substitute browser
@@ -46,6 +47,8 @@ change the city to see the error screens.
 Saving settings can fail because the file can't be opened, which is shown as an error, or because the
 storage is full. The firmware doesn't notice the second: it reports success, but the file is left
 empty. Reloading the page restores what was really saved, so every setting is then back to its default.
+**Restart** doesn't: the page's apps keep running with their settings and faults, while the board starts.
+Starting makes no requests, and the orientation setting is always saved.
 
 OTA, the web server, electrical brightness and HUB75 timing require a board. The frame rate,
 render time and memory below the picture are this browser's, and say nothing about a board's.
@@ -64,7 +67,7 @@ no live view and makes no network requests.
 
 **Restart** takes the board through its test pattern, connecting and address screens to the apps. With
 **WiFi** set to a wrong password or a missing network, it shows "No WiFi", restarts into setup mode and
-shows the QR code of a setup network, which a phone can then join. Networks and passwords are made up.
+shows the QR code of a setup network. **Phone on setup network** shows it with a phone connected.
 
 This runs the firmware's own `setup()` and `loop()` from `src/main.cpp`, with `WifiSetup`, `WifiStore`,
 `QrCode`, `Hub75Display`, `Config` and `SystemManager`, so the screens, their order, delays and timeouts
@@ -72,9 +75,12 @@ are the board's. Its `delay()` waits for the simulator's time, so pausing and sp
 
 **Panel hangs** sets what the accelerometer reads. `AutoOrientation` and `Orientation` decide what to do
 about it, as on the board: they follow once the panel has been turned over for 400 ms, and keep the last
-orientation when it's on its side, flat or without a sensor. **Orientation** is the web UI's setting.
-**Flip** is the same as its Flipped mode: it turns the picture at once and ignores the sensor. As on the
-board, a new setting doesn't apply in setup mode until the next restart.
+orientation when it's on its side, flat or without a sensor. The board only looks for the sensor when it
+starts. The line below shows the readings and orientation the firmware reports.
+
+**Orientation** is the web UI's setting, and **Flip** the same as its Flipped mode, which ignores the
+sensor. The apps turn at once. While the board is starting, a new setting waits until its address screen,
+and in setup mode until the next restart. The simulator says so when a setting is waiting.
 
 Imitated, in `simulator/boot.cpp` and `simulator/include/`:
 
@@ -82,7 +88,10 @@ Imitated, in `simulator/boot.cpp` and `simulator/include/`:
   password as a lost connection instead, and the board then only gives up after 15 seconds.
 - The accelerometer chip: steady readings, available at once. The view stays level when the panel is on
   its side.
-- A restart takes no time, and the setup network has no web page to choose a network on.
+- The networks, passwords and the address shown. The setup network is made up too: a phone can scan its
+  code, but not join.
+- The HUB75 driver: it keeps the picture the firmware sends, without the panel's timing or brightness.
+- A restart takes no time. While the browser is loading the board's program, its clock stands still.
 - After the address screen, the apps the page was already running take over. They don't start afresh.
 - The setup screen has all its colours. The board shows fewer there, to refresh faster for cameras.
 

@@ -5,7 +5,6 @@ export default function createMatrix(): Promise<{
     _frame(time: number, epoch: number, weather: number, flag: number, closed: boolean): number
     _setWifi(network: number, phoneJoined: boolean): void
     _setAccelerometer(present: boolean, x: number, y: number, z: number): void
-    _setOrientationMode(mode: number): void
     _runBoard(time: number): void
     _boardState(): number
     _boardMillis(): number
@@ -13,5 +12,4 @@ export default function createMatrix(): Promise<{
     _rtcMemory(): number
     _rtcMemorySize(): number
     _orient(time: number): void
-    _isUpsideDown(): number
 }>

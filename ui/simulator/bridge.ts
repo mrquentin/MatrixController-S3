@@ -3,7 +3,7 @@ import {ENDPOINTS} from '$lib/config'
 import {ledPanel} from '$lib/led'
 import type {AppsState} from '$lib/interfaces'
 import type {ApiResponse} from '../src/lib/api'
-import {view} from './board.svelte'
+import {boardMemoryBytes, view} from './board.svelte'
 import createMatrix from './generated/matrix.mjs'
 
 let matrix: Awaited<ReturnType<typeof createMatrix>>
@@ -43,7 +43,7 @@ export function screen(canvas: HTMLCanvasElement) {
 }
 
 export function memoryBytes() {
-    return matrix.HEAPU8.byteLength
+    return matrix.HEAPU8.byteLength + boardMemoryBytes()
 }
 
 // Only this Vite target redirects the app library's requests into WebAssembly.

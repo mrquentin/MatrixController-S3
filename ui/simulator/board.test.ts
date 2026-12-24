@@ -1,4 +1,3 @@
-import {existsSync} from 'node:fs'
 import jsQR from 'jsqr'
 import {beforeEach, describe, expect, it, vi} from 'vitest'
 import createMatrix from './generated/matrix.mjs'
@@ -10,6 +9,27 @@ const HEIGHT = 64
 let board: typeof import('./board.svelte')
 let apps: Awaited<ReturnType<typeof createMatrix>>
 let clock: number
+
+// What the next module instances wait for before they're ready
+let gate = Promise.resolve()
+vi.mock('./generated/matrix.mjs', async original => {
+    const {default: create} = await original<typeof import('./generated/matrix.mjs')>()
+    return {
+        default: async () => {
+            const held = gate
+            const matrix = await create()
+            await held
+            return matrix
+        },
+    }
+})
+
+/** Makes new instances take until the returned function is called, like a slow computer. */
+function holdLoading() {
+    let release = () => {}
+    gate = new Promise(resolve => release = resolve)
+    return release
+}
 
 function draw(ms: number, flipped = false) {
     clock = ms
@@ -33,14 +53,20 @@ async function runTo(ms: number, stepMs = 16) {
     return see(ms)
 }
 
-async function restart() {
+/** The page's frames up to ms, whether a new instance is ready or not. */
+function drawTo(ms: number) {
+    while (clock < ms) draw(Math.min(clock + 16, ms))
+}
+
+async function restart(flipped = false) {
     board.restart()
     await board.loading
-    return see(clock)
+    return see(clock, flipped)
 }
 
 beforeEach(async () => {
     vi.resetModules()
+    gate = Promise.resolve()
     board = await import('./board.svelte')
     apps = await createMatrix()
     apps.ccall('initPanel', null, ['string'], [JSON.stringify({active: 'clock'})])
@@ -73,11 +99,15 @@ describe('starting', () => {
     })
 
     it('shows the same at any speed, and waits while paused', async () => {
-        const times = [1000, 3700, 5400, 7000, 8600, 11_000]
+        // Just before and after the picture changes: connecting, its second dot, "No WiFi", the restart
+        // into setup mode and its screen
+        const changes = [3000, 3400, 5500, 7500, 10_500]
+        const times = changes.flatMap(ms => [ms - 1, ms])
         board.controls.network = 'wrongPassword'
         await restart()
-        const slow = []
+        const slow: string[] = []
         for (const ms of times) slow.push(await runTo(ms, 4))
+        for (let i = 0; i < times.length; i += 2) expect(slow[i + 1]).not.toBe(slow[i])
 
         clock = 20_000
         see(clock)
@@ -97,13 +127,9 @@ describe('starting', () => {
     })
 })
 
-// Whether this firmware goes back to the saved network by itself. It then also draws one more frame,
-// 50 ms, before it gives up on a wrong password
-const recovers = existsSync('../src/RestartPolicy.cpp')
-
 describe('setup mode', () => {
     it.each([
-        ['wrongPassword', recovers ? 5550 : 5500],
+        ['wrongPassword', 5500],
         ['notFound', 18_000],
     ] as const)('follows when the network answers %s', async (network, givesUpAt) => {
         board.controls.network = network
@@ -116,6 +142,7 @@ describe('setup mode', () => {
 
         expect(await runTo(givesUpAt + 2000 + 16)).toBe(testPattern)
         expect(await runTo(givesUpAt + 4999)).toBe(testPattern)
+        expect(board.status.stage).toBe('starting')
         await expect(await runTo(givesUpAt + 5000)).toMatchFileSnapshot('frames/boot-setup.txt')
         expect(board.status.stage).toBe('setup')
     })
@@ -156,28 +183,105 @@ describe('setup mode', () => {
         expect(board.status.stage).toBe('apps')
     })
 
-    it.runIf(recovers)('tries the saved network again when nobody uses it for 3 minutes', async () => {
+    it('starts without the phone that was there before', async () => {
         const waiting = await enterSetupMode()
         board.controls.phone = true
-        expect(await runTo(clock + 200_000, 100)).not.toBe(waiting)
-        expect(board.status.stage).toBe('setup')
+        expect(await runTo(clock + 300)).not.toBe(waiting)
+        await restart()
+        expect(await runTo(clock + 11_000)).toBe(waiting)
+    })
+})
 
-        board.controls.phone = false
+describe('on a slow computer', () => {
+    it('starts at the test pattern, however long it takes to load', async () => {
+        const clockFace = see(0)
+        const release = holdLoading()
+        board.restart()
+        drawTo(5000)
+        expect(see(5000)).toBe(clockFace)
+        release()
+        await board.loading
+
+        const testPattern = await runTo(5016)
+        expect(testPattern).not.toBe(clockFace)
+        expect(await runTo(7999)).toBe(testPattern)
+        await expect(await runTo(8000)).toMatchFileSnapshot('frames/boot-connecting.txt')
+    })
+
+    it('restarts into setup mode without skipping anything', async () => {
+        board.controls.network = 'wrongPassword'
+        const testPattern = await restart()
+        const noWifi = await runTo(7499)
+        const release = holdLoading()
+        // The board restarts at 7500, 10 ms before this frame
+        drawTo(7510)
+        drawTo(20_000)
+        expect(see(20_000)).toBe(noWifi)
+        release()
+        await board.loading
+
+        expect(see(20_000)).toBe(testPattern)
+        expect(await runTo(20_000 + 2989)).toBe(testPattern)
+        expect(await runTo(20_000 + 2990)).not.toBe(testPattern)
+        expect(board.status.stage).toBe('setup')
+    })
+
+    it.each(['older', 'newer'])('obeys a Restart during the restart into setup mode, with the %s one ready first', async first => {
+        board.controls.network = 'wrongPassword'
+        await restart()
+        await runTo(7400)
+        const releaseOlder = holdLoading()
+        drawTo(7600)
+        const older = board.loading
+
         board.controls.network = 'joins'
-        expect(await runTo(clock + 179_000, 100)).toBe(waiting)
-        await runTo(clock + 15_000, 100)
+        const releaseNewer = holdLoading()
+        board.restart()
+        const newer = board.loading
+        expect(newer).not.toBe(older)
+        if (first === 'older') {
+            releaseOlder()
+            await older
+            drawTo(7800)
+        }
+        releaseNewer()
+        await newer
+        releaseOlder()
+        await older
+
+        const poweredAt = clock
+        await runTo(poweredAt + 9499)
+        expect(board.status.stage).toBe('starting')
+        await runTo(poweredAt + 9500)
         expect(board.status.stage).toBe('apps')
     })
 })
 
+it('goes on when millis() starts over after 49 days', async () => {
+    const boot = async (startMs: number) => {
+        const matrix = await createMatrix()
+        matrix._frame(startMs, 0, 0, 1, false) // sets millis()
+        const pixels = matrix._boardPixels
+        // The second one is 0xFFFFFFFF with the late start
+        return [2999, 3999, 4000, 5499, 5500, 9499, 9500].map(ms => {
+            matrix._runBoard(startMs + ms)
+            const start = pixels()
+            return [matrix._boardState(), picture(matrix.HEAPU8.slice(start, start + WIDTH * HEIGHT * 3))]
+        })
+    }
+    const late = await boot(2 ** 32 - 4000)
+    expect(late).toEqual(await boot(0))
+    expect(late.map(([state]) => state)).toEqual([0, 0, 0, 0, 0, 0, 2])
+})
+
 describe('orientation', () => {
-    it('follows the panel once it has been turned over for 400 ms', async () => {
-        const clockFace = await runTo(1000, 10)
+    it.each([10, 160])('follows the panel once it has been turned over for 400 ms, with a frame every %i ms', async stepMs => {
+        const clockFace = await runTo(1000, stepMs)
         board.controls.hang = 'upsideDown'
         // The first reading after the turn is at 1100 ms, and there is one every 100 ms
-        expect(await runTo(1499, 10)).not.toBe(clockFace)
-        expect(await runTo(1500, 10)).toBe(clockFace)
-        expect(board.status.upsideDown).toBe(true)
+        expect(await runTo(1499, stepMs)).not.toBe(clockFace)
+        expect(await runTo(1500, stepMs)).toBe(clockFace)
+        expect(board.status.orientation.upsideDown).toBe(true)
     })
 
     it('ignores a bump', async () => {
@@ -188,31 +292,30 @@ describe('orientation', () => {
         await runTo(1600, 10)
         board.controls.hang = 'upsideDown'
         await runTo(2050, 10)
-        expect(board.status.upsideDown).toBe(false)
+        expect(board.status.orientation.upsideDown).toBe(false)
     })
 
     it.each(['side', 'flat', 'missing'] as const)('keeps the last one: %s', async hang => {
         board.controls.hang = hang
         await runTo(2000)
-        expect(board.status.upsideDown).toBe(false)
+        expect(board.status.orientation.upsideDown).toBe(false)
         board.controls.hang = 'upsideDown'
         await runTo(3000)
         board.controls.hang = hang
         await runTo(5000)
-        expect(board.status.upsideDown).toBe(true)
+        expect(board.status.orientation.upsideDown).toBe(true)
     })
 
     it('needs more than half a g to change', () => {
-        const verticalAfterASecond = (y: number) => {
+        const upsideDownAfterAMonth = (y: number) => {
             apps._setAccelerometer(true, 0, y, 0)
-            const from = clock += 10_000
-            for (let ms = from; ms <= from + 1000; ms += 100) apps._orient(ms)
-            return !!apps._isUpsideDown()
+            apps._orient(clock += 30 * 24 * 3_600_000)
+            return JSON.parse(apps.ccall('describeOrientation', 'string', [], [])!).upsideDown
         }
-        expect(verticalAfterASecond(0.5)).toBe(false)
-        expect(verticalAfterASecond(0.55)).toBe(true)
-        expect(verticalAfterASecond(-0.5)).toBe(true)
-        expect(verticalAfterASecond(-0.55)).toBe(false)
+        expect(upsideDownAfterAMonth(0.5)).toBe(false)
+        expect(upsideDownAfterAMonth(0.55)).toBe(true)
+        expect(upsideDownAfterAMonth(-0.5)).toBe(true)
+        expect(upsideDownAfterAMonth(-0.55)).toBe(false)
     })
 
     it('stays fixed in the Upright mode', async () => {
@@ -232,16 +335,56 @@ describe('orientation', () => {
         expect(see(5000)).toBe(clockFace)
     })
 
+    it('starts in the saved mode', async () => {
+        const upright = await restart()
+        see(clock, true)
+        const flipped = await restart(true)
+        expect(flipped).not.toBe(upright)
+
+        board.controls.mode = 'upright'
+        board.controls.hang = 'upsideDown'
+        see(clock)
+        expect(await restart()).toBe(flipped)
+    })
+
+    it('only finds the sensor when starting', async () => {
+        board.controls.hang = 'missing'
+        await restart()
+        board.controls.hang = 'upsideDown'
+        await runTo(clock + 12_000)
+        expect(board.status.orientation).toEqual({sensor: false, mode: 'auto', upsideDown: false})
+        await restart()
+        expect(board.status.orientation).toMatchObject({sensor: true, upsideDown: true, y: 1})
+    })
+
+    it('only takes a new mode once the board runs, and in setup mode after a restart', async () => {
+        await restart()
+        see(1000, true)
+        expect(board.status.orientation.mode).toBe('auto')
+        board.controls.mode = 'upright'
+        await runTo(5600)
+        expect(board.status.orientation.mode).toBe('upright')
+
+        board.controls.network = 'wrongPassword'
+        await restart()
+        await runTo(clock + 11_000)
+        board.controls.mode = 'auto'
+        await runTo(clock + 1000)
+        expect(board.status.orientation.mode).toBe('upright')
+        await restart()
+        expect(board.status.orientation.mode).toBe('auto')
+    })
+
     it('is right from the test pattern on', async () => {
         const upright = await restart()
         clock = 20_000
         board.controls.hang = 'upsideDown'
         expect(await restart()).toBe(upright)
-        expect(board.status.upsideDown).toBe(true)
+        expect(board.status.orientation.upsideDown).toBe(true)
         // Without a sensor the firmware can't tell
         board.controls.hang = 'missing'
         await restart()
-        expect(board.status.upsideDown).toBe(false)
+        expect(board.status.orientation.upsideDown).toBe(false)
     })
 
     it('carries over from the boot screens to the apps', async () => {
@@ -252,6 +395,6 @@ describe('orientation', () => {
         board.controls.hang = 'flat'
         await runTo(12_000)
         expect(board.status.stage).toBe('apps')
-        expect(board.status.upsideDown).toBe(true)
+        expect(board.status.orientation.upsideDown).toBe(true)
     })
 })

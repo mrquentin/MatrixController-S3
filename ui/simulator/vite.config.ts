@@ -16,7 +16,7 @@ export default defineConfig({
         },
     },
     server: {
-        fs: {allow: [path.resolve(root, '..')]},
+        fs: {allow: [path.resolve(root, '..'), path.resolve(root, '../../simulator/esp_qrcode')]},
         // VITE_BOARD=http://matrixcontroller.local shows that board's live view next to the simulator.
         // Nothing but the picture is passed on: the simulator can't change the board
         proxy: process.env.VITE_BOARD ? {'/api/system/panel': process.env.VITE_BOARD} : undefined,
