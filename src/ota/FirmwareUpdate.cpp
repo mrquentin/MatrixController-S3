@@ -9,6 +9,7 @@
 
 #include "FirmwareVersion.h"
 #include "Log.h"
+#include "RestartPolicy.h"
 
 // The core accepts new firmware as soon as it boots unless this says otherwise; returning true
 // leaves that to FirmwareUpdate::confirmWhenHealthy()
@@ -17,9 +18,6 @@ extern "C" bool verifyRollbackLater() {
 }
 
 namespace {
-    // Long enough for a crash shortly after start-up to still roll back
-    constexpr uint32_t HealthyAfterMs = 30000;
-
     static_assert(sizeof(esp_image_header_t) == 24 && sizeof(esp_image_segment_header_t) == 8,
                   "FirmwareUpdate::CheckedLength assumes these sizes");
 
@@ -38,11 +36,33 @@ namespace {
         return nullptr;
     }
 
-    /// True while the running firmware is on probation after an update.
-    bool onProbation() {
+    // Accepting is a flash write, which may fail once and then work
+    constexpr int AcceptAttempts = 5;
+    constexpr uint32_t AcceptRetryMs = 50;
+
+    // Set once the running firmware was accepted. Also if that couldn't be stored after all: waiting
+    // longer wouldn't help, and would keep the board from ever restarting
+    std::atomic<bool> probationOver{false};
+
+    /// What the flash says about the running firmware. Returns false if it has no record of it.
+    bool readState(esp_ota_img_states_t& state) {
+        return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK;
+    }
+
+    /// True if the flash says that the running firmware still has to be accepted.
+    bool pendingVerify() {
         esp_ota_img_states_t state;
-        return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK
-            && state == ESP_OTA_IMG_PENDING_VERIFY;
+        return readState(state) && state == ESP_OTA_IMG_PENDING_VERIFY;
+    }
+
+    /// Records the running firmware as accepted, and makes sure that's what the flash then says.
+    bool storeAccepted() {
+        esp_ota_img_states_t state;
+        // The record is erased before it's written again. If only the erasing worked, the previous
+        // firmware's record is the one left, and the SDK would call that one accepted: it's this
+        // firmware that has to boot next, so it needs a new record first
+        if (!readState(state) && esp_ota_set_boot_partition(esp_ota_get_running_partition()) != ESP_OK) return false;
+        return esp_ota_mark_app_valid_cancel_rollback() == ESP_OK && readState(state) && state == ESP_OTA_IMG_VALID;
     }
 
     /// True if the last update didn't come up properly and the board went back to this firmware.
@@ -58,9 +78,16 @@ namespace {
     }
 
     void accept() {
-        if (onProbation() && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
-            LOGF("Update: running firmware accepted\n");
+        if (pendingVerify()) {
+            bool accepted = storeAccepted();
+            for (int attempt = 1; !accepted && attempt < AcceptAttempts; ++attempt) {
+                delay(AcceptRetryMs);
+                accepted = storeAccepted();
+            }
+            LOGF(accepted ? "Update: running firmware accepted\n"
+                          : "Update: couldn't accept the running firmware, the next restart may go back to the previous one\n");
         }
+        probationOver = true;
     }
 
     const char* sourceName(const UpdateSource source) {
@@ -135,7 +162,11 @@ bool FirmwareUpdate::startWriting() {
 }
 
 bool FirmwareUpdate::write(const uint32_t attempt, const uint8_t* data, size_t length) {
-    if (!isRunning(attempt)) return false;
+    if (!isRunning(attempt)) {
+        // The rest of an upload that failed, whose request is only answered once it's all in
+        if (attempt == _attempt) _endedMs = millis();
+        return false;
+    }
     const size_t received = length;
 
     if (_headLength < CheckedLength) {
@@ -195,6 +226,7 @@ void FirmwareUpdate::complete(const uint32_t attempt, const bool succeeded, cons
 
 void FirmwareUpdate::installed() {
     LOGF("Update: installed, boots after the restart\n");
+    _endedMs = millis();
     _state = State::Installed;
 }
 
@@ -204,15 +236,22 @@ void FirmwareUpdate::fail(const char* reason) {
     if (Update.isRunning()) Update.abort();
     strlcpy(_error, reason, sizeof(_error));
     LOGF("Update: failed, %s\n", reason);
+    _endedMs = millis();
     _state = State::Failed;
 }
 
 void FirmwareUpdate::confirmWhenHealthy(const uint32_t upForMs) {
     // Only ever needed once per boot, and reading the flash state each loop would be wasted
     static bool checked = false;
-    if (checked || upForMs < HealthyAfterMs) return;
+    if (checked || upForMs < RestartPolicy::HealthyAfterMs) return;
     checked = true;
     accept();
+}
+
+bool FirmwareUpdate::onProbation() {
+    // Read from flash once: only accept() ends it, and loop() asks again and again
+    static const bool startedOnProbation = pendingVerify();
+    return startedOnProbation && !probationOver;
 }
 
 const char* FirmwareUpdate::version() {
@@ -222,8 +261,8 @@ const char* FirmwareUpdate::version() {
 void FirmwareUpdate::describe(const JsonObject out) const {
     out["version"] = version();
     out["slot"] = runningSlot();
-    out["onProbation"] = onProbation();
-    out["probationSeconds"] = HealthyAfterMs / 1000;
+    out["onProbation"] = pendingVerify();
+    out["probationSeconds"] = RestartPolicy::HealthyAfterMs / 1000;
     out["rolledBack"] = rolledBack();
     const esp_partition_t* slot = esp_ota_get_next_update_partition(nullptr);
     out["maxSize"] = slot ? slot->size : 0;
