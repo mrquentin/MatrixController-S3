@@ -37,7 +37,10 @@ inline std::function<int(const String& url, JsonDocument& doc)> answerRequest;
 inline int fetchJson(const String& url, JsonDocument& doc, const JsonDocument* = nullptr) {
     return answerRequest(url, doc);
 }
-inline int postJson(const String& url, const String&, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
+/// What the last postJson() sent
+inline String lastPayload;
+inline int postJson(const String& url, const String& payload, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
+    lastPayload = payload;
     return answerRequest(url, doc);
 }
 inline String urlEncode(const char* text) { return text; }

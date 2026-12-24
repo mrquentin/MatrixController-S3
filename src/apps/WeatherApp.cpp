@@ -84,12 +84,13 @@ void WeatherApp::settings(AppSettings& settings) {
                     {{"celsius", "Celsius (°C, km/h)"}, {"fahrenheit", "Fahrenheit (°F, mph)"}});
     settings.number("refreshMinutes", "Refresh every (minutes)", _settings.refreshMinutes, 5, 180);
 
-    if (_settings.refreshMinutes != before.refreshMinutes) updateInterval();
     if (!_settings.sameData(before)) {
         ++_generation;
         _status = _settings.city.empty() ? Status::NoCity : Status::Loading;
         _task.runNow();
     }
+    // Last: a shorter interval may be over already, and that run mustn't come before the one asked for above
+    if (_settings.refreshMinutes != before.refreshMinutes) updateInterval();
 }
 
 void WeatherApp::activate() {

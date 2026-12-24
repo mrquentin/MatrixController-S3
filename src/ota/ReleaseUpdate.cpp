@@ -68,6 +68,8 @@ bool ReleaseUpdate::start(const Job job) {
     setError("");
     if (xTaskCreate(entry, "release", StackSize, this, 1, nullptr) != pdPASS) {
         setError("Not enough memory");
+        // Looked for again as soon as after any other failure
+        if (job == Job::Check) _lastCheckFailed = true;
         _busy = false;
         return false;
     }

@@ -187,8 +187,9 @@ void F1App::poll() {
         std::lock_guard lock(_mutex);
         if (_host.empty()) return;
         url = "http://" + String(_host.c_str()) + ":" + String(_port) + "/api/graphql";
-        // The last answer's session type decides how much to fetch
-        query = F1::buildQuery(_status == Status::Live ? &_state : nullptr);
+        // The last answer's session type decides how much to fetch, also from before the app was left:
+        // without the drivers, practice and qualifying would start with "No laps yet"
+        query = F1::buildQuery(&_state);
         generation = _generation;
     }
 

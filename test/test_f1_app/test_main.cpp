@@ -128,6 +128,29 @@ void test_old_data_is_not_shown_on_return() {
     }
 }
 
+void test_first_question_on_return_asks_for_the_same_session() {
+    Returned f1(60000);
+    answerRequest = [](const String&, JsonDocument& doc) {
+        doc["data"]["f1LiveTimingState"]["SessionInfo"]["Type"] = "Qualifying";
+        doc["data"]["f1LiveTimingState"]["SessionInfo"]["Name"] = "Qualifying";
+        return HTTP_CODE_OK;
+    };
+    f1.app.activate();
+    f1.task->run();
+    f1.task->run();
+    const String during = lastPayload;
+    f1.app.deactivate();
+    now += 60000;
+    f1.app.activate();
+    f1.task->run();
+    TEST_ASSERT_EQUAL_STRING(during.c_str(), lastPayload.c_str());
+    // Which is more than an app that knows nothing yet asks for
+    F1App fresh;
+    configure(fresh, "pc");
+    PeriodicTask::latest->run();
+    TEST_ASSERT_LESS_THAN(during.size(), lastPayload.size());
+}
+
 void test_answer_from_an_earlier_activation_is_dropped() {
     Returned f1(60000);
     answerRequest = [&](const String&, JsonDocument& doc) {
@@ -196,6 +219,7 @@ int main() {
     RUN_TEST(test_flag_change_goes_full_screen_then_to_the_band);
     RUN_TEST(test_flag_that_changed_while_away_is_not_new);
     RUN_TEST(test_old_data_is_not_shown_on_return);
+    RUN_TEST(test_first_question_on_return_asks_for_the_same_session);
     RUN_TEST(test_answer_from_an_earlier_activation_is_dropped);
     RUN_TEST(test_data_goes_stale_without_a_poll_finishing);
     RUN_TEST(test_answer_newer_than_the_frame_is_not_stale);
