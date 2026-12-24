@@ -173,6 +173,28 @@ void test_remaining_time() {
     TEST_ASSERT_EQUAL_INT64(590000, F1::remainingMs(state, 7000));
 }
 
+void test_remaining_time_around_the_fetch() {
+    F1::LiveState state;
+    state.hasClock = true;
+    state.extrapolating = true;
+    state.remainingMs = 600000;
+    state.clockUtcMs = state.trackTimeMs = 1000000;
+
+    // The last two are fetched just before and after millis() starts over at 0
+    for (const uint32_t fetched : {5000u, UINT32_MAX, 2u}) {
+        state.fetchedAtMs = fetched;
+        state.clockPaused = false;
+        // Fetched after the frame took its time: nothing has passed yet
+        TEST_ASSERT_EQUAL_INT64(600000, F1::remainingMs(state, fetched - 1));
+        TEST_ASSERT_EQUAL_INT64(600000, F1::remainingMs(state, fetched - 7));
+        TEST_ASSERT_EQUAL_INT64(600000, F1::remainingMs(state, fetched));
+        TEST_ASSERT_EQUAL_INT64(599000, F1::remainingMs(state, fetched + 1000));
+        state.clockPaused = true;
+        TEST_ASSERT_EQUAL_INT64(600000, F1::remainingMs(state, fetched - 1));
+        TEST_ASSERT_EQUAL_INT64(600000, F1::remainingMs(state, fetched + 1000));
+    }
+}
+
 void test_short_meeting_name() {
     TEST_ASSERT_EQUAL_STRING("Italian GP", F1::shortMeetingName("Italian Grand Prix").c_str());
     TEST_ASSERT_EQUAL_STRING("Pre-Season Testing", F1::shortMeetingName("Pre-Season Testing").c_str());
@@ -191,6 +213,7 @@ int main() {
     RUN_TEST(test_query_always_has_messages);
     RUN_TEST(test_query_fetches_timing_only_for_sessions_that_show_it);
     RUN_TEST(test_remaining_time);
+    RUN_TEST(test_remaining_time_around_the_fetch);
     RUN_TEST(test_short_meeting_name);
     return UNITY_END();
 }

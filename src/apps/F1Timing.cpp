@@ -1,5 +1,6 @@
 #include "apps/F1Timing.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -248,12 +249,17 @@ namespace F1 {
         return true;
     }
 
+    int32_t ageMs(const LiveState& state, const uint32_t nowMs) {
+        // Subtracted unsigned, so it stays right when millis() starts over at 0
+        return static_cast<int32_t>(nowMs - state.fetchedAtMs);
+    }
+
     int64_t remainingMs(const LiveState& state, const uint32_t nowMs) {
         if (!state.hasClock) return -1;
         if (!state.extrapolating || state.trackTimeMs == 0) return state.remainingMs;
 
         // Track time now: the fetched track time, moved on by the time since the fetch unless paused
-        const int64_t trackNow = state.trackTimeMs + (state.clockPaused ? 0 : static_cast<int64_t>(nowMs - state.fetchedAtMs));
+        const int64_t trackNow = state.trackTimeMs + (state.clockPaused ? 0 : std::max<int32_t>(ageMs(state, nowMs), 0));
         const int64_t remaining = state.remainingMs - (trackNow - state.clockUtcMs);
         if (remaining < 0) return 0;
         return remaining > state.remainingMs ? state.remainingMs : remaining;

@@ -15,7 +15,7 @@ namespace {
     constexpr uint32_t RetryIntervalMs = 5000;
     constexpr uint16_t RequestTimeoutMs = 3000;
     // A few failed polls in a row are tolerated before the data is treated as gone
-    constexpr uint32_t StaleAfterMs = 15000;
+    constexpr int32_t StaleAfterMs = 15000;
     constexpr uint32_t TaskStackSize = 8 * 1024;
 
     // A new flag takes the whole screen this long, then moves to the bottom band
@@ -60,9 +60,10 @@ namespace {
     /// Accepts a pasted URL like "http://192.168.1.20:10101/" and keeps only the host.
     std::string hostOf(const std::string_view text) {
         std::string host(text);
+        host.erase(0, host.find_first_not_of(" \t"));
         const auto scheme = host.find("://");
         if (scheme != std::string::npos) host.erase(0, scheme + 3);
-        const auto end = host.find_first_of(":/ ");
+        const auto end = host.find_first_of(":/ \t");
         if (end != std::string::npos) host.erase(end);
         return host;
     }
@@ -145,16 +146,31 @@ void F1App::settings(AppSettings& settings) {
     settings.number("port", "MultiViewer port", _port, 1, 65535);
 
     if (_host == host && _port == port) return;
-    ++_generation;
+    startOver();
     _status = _host.empty() ? Status::NotConfigured : Status::Connecting;
     _task.runNow();
+}
+
+void F1App::startOver() {
+    ++_generation;
+    _answered = false;
+    _flagKnown = false;
+}
+
+bool F1App::isStale(const uint32_t nowMs) const {
+    const int32_t age = F1::ageMs(_state, nowMs);
+    // Far in the future is really weeks ago: millis() has gone more than half way round since
+    return age > StaleAfterMs || age < -StaleAfterMs;
 }
 
 void F1App::activate() {
     {
         std::lock_guard lock(_mutex);
         // A flag that changed while another app was shown isn't new anymore
-        _flagKnown = false;
+        startOver();
+        // After a short look at another app the last data is still good; anything else has to be
+        // asked for again first
+        if (!_host.empty() && (_status != Status::Live || isStale(millis()))) _status = Status::Connecting;
     }
     _task.setEnabled(true);
 }
@@ -197,15 +213,15 @@ void F1App::poll() {
     std::lock_guard lock(_mutex);
     if (generation != _generation) return;
 
+    _answered |= reached;
     if (live) {
         _state = state;
         _status = Status::Live;
-        _lastSuccessMs = now;
     } else if (reached) {
         // MultiViewer answered, but no live timing session is open
         _status = Status::NoSession;
-        _lastSuccessMs = now;
-    } else if (_status != Status::Live || now - _lastSuccessMs > StaleAfterMs) {
+    } else if (_status != Status::Live) {
+        // Live data stays up until render() finds it stale
         _status = Status::Unreachable;
     }
     _task.setInterval(reached ? PollIntervalMs : RetryIntervalMs);
@@ -214,6 +230,8 @@ void F1App::poll() {
 void F1App::render(IDisplay& display, const uint32_t nowMs) {
     std::lock_guard lock(_mutex);
 
+    // Checked here because a poll that hangs or can't run wouldn't notice
+    if (_status == Status::Live && isStale(nowMs)) _status = Status::Unreachable;
     if (_status != Status::Live) _flagKnown = false;
 
     char address[80];
@@ -245,8 +263,9 @@ void F1App::renderLive(IDisplay& display, const uint32_t nowMs) {
     const Flag flag = F1::currentFlag(_state);
     if (!_flagKnown) {
         // Whatever is out when the app starts showing isn't a change: no full screen, and a
-        // green flag's band is already over
-        _flagKnown = true;
+        // green flag's band is already over. Data from before the app was left doesn't tell what is
+        // out now, so this waits for an answer
+        _flagKnown = _answered;
         _flag = flag;
         _flagChangedMs = nowMs - FlagFullScreenMs - GreenBandMs;
     } else if (flag != _flag) {
