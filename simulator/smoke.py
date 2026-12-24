@@ -12,20 +12,19 @@ if (found := f"playwright=={version('playwright')}") != wanted:
 
 dist = Path(__file__).resolve().parents[1] / "ui/simulator/dist"
 
-# Returns a clip's length and how much its last frame looks like the panel now: the share of lit pixels
-# they have in common, as compression shifts the colors. A recorded WebM file only knows its length after
-# seeking to the end.
+# Returns a clip's length, how much its last frame looks like the panel now and like its own first frame:
+# the share of lit pixels they have in common, as compression shifts the colors. A recorded WebM file only
+# knows its length after seeking to the end.
 PLAY = """async clip => {
     const video = document.createElement('video')
     const event = name => new Promise((resolve, reject) => {
         video['on' + name] = resolve
         video.onerror = () => reject(new Error('Unplayable clip: ' + video.error.message))
+        setTimeout(() => reject(new Error('The clip does not play: no ' + name)), 5000)
     })
     video.muted = true
     video.src = 'data:video/webm;base64,' + clip
     await event('loadeddata')
-    video.currentTime = 1e6
-    await event('seeked')
     const panel = document.querySelector('canvas')
     const lit = source => {
         const canvas = new OffscreenCanvas(panel.width, panel.height)
@@ -34,9 +33,25 @@ PLAY = """async clip => {
         const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height)
         return Array.from({length: data.length / 4}, (_, i) => Math.max(...data.subarray(i * 4, i * 4 + 3)) > 80)
     }
-    const [last, now] = [lit(video), lit(panel)]
-    const count = match => last.filter((on, i) => match(on, now[i])).length
-    return [video.duration, count((a, b) => a && b) / count((a, b) => a || b)]
+    const seek = async time => {
+        video.currentTime = time
+        await event('seeked')
+        // A busy browser may not have the picture ready yet, and then draws nothing
+        const end = performance.now() + 2000
+        let picture = lit(video)
+        while (!picture.includes(true) && performance.now() < end) {
+            await new Promise(resolve => setTimeout(resolve, 20))
+            picture = lit(video)
+        }
+        return picture
+    }
+    const likeness = (one, other) => {
+        const count = match => one.filter((on, i) => match(on, other[i])).length
+        return count((a, b) => a && b) / (count((a, b) => a || b) || 1)
+    }
+    const last = await seek(1e6)
+    const length = video.duration
+    return [length, likeness(last, lit(panel)), likeness(last, await seek(0)), last.includes(true)]
 }"""
 
 with sync_playwright() as playwright:
@@ -68,10 +83,10 @@ with sync_playwright() as playwright:
             button("Stop & save").click()
             expected = time.monotonic() - start
         assert clip.value.suggested_filename == "matrix-clip.webm"
-        length, likeness = page.evaluate(PLAY, b64encode(clip.value.path().read_bytes()).decode())
+        length, likeness, unmoved, lit = page.evaluate(PLAY, b64encode(clip.value.path().read_bytes()).decode())
         print(f"{name}: {length:.2f}s clip of {expected:.2f}s, last frame {likeness:.0%} like the panel")
-        assert abs(length - expected) < 0.5, name
-        assert not still or likeness > 0.6, name
+        assert abs(length - expected) < 0.5 and length > 0.1, name
+        assert lit and (likeness > 0.6 if still else unmoved < 0.6), name
 
     button("Pause").click()
     assert page.locator("aside svg").first.bounding_box()["width"] < 40
@@ -93,6 +108,10 @@ with sync_playwright() as playwright:
     race = frame()
     page.get_by_label("Sample race").select_option(label="Red")
     changed(race)
+    # Running, but with a picture that doesn't change
+    red = frame()
+    button("Show Weather on the panel").click()
+    changed(red)
     button("Resume").click()
     still = frame()
     record("still picture")
@@ -108,7 +127,19 @@ with sync_playwright() as playwright:
     record("running", still=False)
     record("paused halfway", lambda: pressed_halfway("Pause"))
     record("resumed halfway", lambda: pressed_halfway("Resume"), still=False)
-    record("stopped at once", lambda: None, still=False)
+    button("Pause").click()
+    record("stopped at once", lambda: None)
+    button("Resume").click()
+    # A browser that never delivers a frame: a canvas nobody paints on
+    page.evaluate("""() => {
+        const blank = document.createElement('canvas')
+        blank.getContext('2d')
+        HTMLCanvasElement.prototype.captureStream = new Proxy(HTMLCanvasElement.prototype.captureStream,
+            {apply: (capture, _, args) => Reflect.apply(capture, blank, args)})
+    }""")
+    button("Record").click()
+    button("Stop & save").click()
+    page.get_by_role("alert").get_by_text("The browser captured no picture.").wait_for()
     page.evaluate("MediaRecorder.isTypeSupported = () => false")
     button("Record").click()
     page.get_by_role("alert").get_by_text("This browser can't record video.").wait_for()
