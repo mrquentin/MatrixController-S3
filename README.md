@@ -25,6 +25,23 @@ The picture follows the board's accelerometer, so the panel can hang either way 
 Settings → Panel → Orientation can fix it upright or flipped instead; Status → Orientation shows the
 sensor's readings.
 
+## Settings storage
+
+The panel and app settings are kept as JSON files on a LittleFS partition. The first start creates it,
+so `pio run -t uploadfs` isn't needed: that replaces all saved settings with the files in `data/`.
+The WiFi network and the update password are kept elsewhere (NVS) and survive it.
+
+If the storage has a problem, the controller runs with default settings, can't save changes, and says
+so on the Status page (`storage` in `GET /api/system/status`):
+
+| `storage`     | Meaning and what to do |
+|---------------|------------------------|
+| `ok`          | Working |
+| `damaged`     | There is a file system but it can't be mounted. It's never formatted by itself, since its files may be recoverable: `esptool.py read_flash 0x450000 0x3B0000 storage.bin` copies it to a computer. If a restart doesn't help, `pio run -t uploadfs` (USB) or `pio run -e ota -t uploadfs` (WiFi) replaces it |
+| `unavailable` | The partition can't be read or formatted. Restart, then flash again over USB with `pio run -t upload` |
+| `incomplete`  | A files upload over WiFi stopped part way. It still works, but saved settings may be gone after the next restart: upload again, or save the settings once more |
+| `replacing`   | A files upload is running, or done and waiting for the restart. Nothing can be saved until then |
+
 ## Android app
 
 Chrome only installs a real app for HTTPS sites and the board serves plain HTTP, so `android/` wraps

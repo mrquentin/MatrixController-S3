@@ -2,6 +2,7 @@
 
 #include <AsyncJson.h>
 #include "Log.h"
+#include "Storage.h"
 #include "web/Api.h"
 
 namespace {
@@ -11,7 +12,7 @@ namespace {
             case AppManager::Result::Ok: return false;
             case AppManager::Result::UnknownApp: sendError(request, 404, "unknown app"); return true;
             case AppManager::Result::NotSaved:
-                sendError(request, 500, "Applied, but couldn't be saved: it's lost at the next restart");
+                sendError(request, 500, Storage::notSavedMessage());
                 return true;
         }
         return false;

@@ -2,6 +2,7 @@
 
 #include <AsyncJson.h>
 #include "Log.h"
+#include "Storage.h"
 #include "ota/FirmwareUpdate.h"
 #include "web/Api.h"
 
@@ -10,6 +11,7 @@ void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& conf
         JsonDocument doc;
         system.describe(doc.to<JsonObject>());
         doc["firmwareVersion"] = FirmwareUpdate::version();
+        doc["storage"] = Storage::statusName();
         orientation.describe(doc["orientation"].to<JsonObject>());
         sendJson(request, doc);
     });
@@ -20,14 +22,16 @@ void addSystemRoutes(AsyncWebServer& server, SystemManager& system, Config& conf
         sendJson(request, doc);
     });
 
-    // Body: the whole config, as GET gives it. Applies without a restart, except for what the
-    // panel only reads at start-up (see DisplayConfig)
+    // Body: the config as GET gives it, or only the settings to change. Applies without a restart,
+    // except for what the panel only reads at start-up (see DisplayConfig)
     server.addHandler(new AsyncCallbackJsonWebHandler("/api/system/config", [&config](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
-        if (config.update(json.as<JsonObjectConst>())) {
+        if (!json.is<JsonObjectConst>()) {
+            sendError(request, 400, "The settings must be a JSON object");
+        } else if (config.update(json.as<JsonObjectConst>())) {
             sendOk(request);
         } else {
-            sendError(request, 500, "Applied, but couldn't be saved: they're lost at the next restart");
+            sendError(request, 500, Storage::notSavedMessage());
         }
     }));
 

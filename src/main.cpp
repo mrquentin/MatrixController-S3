@@ -3,9 +3,9 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <ESPAsyncWebServer.h>
-#include <LittleFS.h>
 #include "Config.h"
 #include "Log.h"
+#include "Storage.h"
 #include "SystemClock.h"
 #include "SystemManager.h"
 #include "SystemRoutes.h"
@@ -108,10 +108,7 @@ void setup() {
     Serial.begin(115200);
     LOGF("Booted\n");
 
-    // The Matrix Portal's partition table (partitions-8MB-tinyuf2.csv) has no "spiffs" partition,
-    // which is LittleFS's default label. Its data partition is "ffat", where uploadfs writes the image.
-    if (!LittleFS.begin(false, "/littlefs", 10, "ffat")) LOGF("Failed to mount LittleFS\n");
-
+    Storage::begin();
     config.load();
     const SystemSettings settings = config.get();
     Log::setEnabled(settings.debug);

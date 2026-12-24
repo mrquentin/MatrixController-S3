@@ -1,6 +1,9 @@
 #include "Nvs.h"
 
 #include <Preferences.h>
+// Brings in nvs.h, which by its own name would be this Nvs.h where file names ignore case
+#include <nvs_flash.h>
+#include "Log.h"
 
 namespace Nvs {
     std::string read(const char* space, const char* key) {
@@ -13,17 +16,25 @@ namespace Nvs {
         return value;
     }
 
-    void write(const char* space, const char* key, const std::string& value) {
-        Preferences prefs;
-        prefs.begin(space, false);
-        prefs.putString(key, value.c_str());
-        prefs.end();
+    bool write(const char* space, const char* key, const std::string& value) {
+        // Not Preferences::putString(): it returns the length written, so 0 both when saving an
+        // empty string (the password of an open network) and when saving failed
+        nvs_handle_t handle;
+        esp_err_t error = nvs_open(space, NVS_READWRITE, &handle);
+        if (error == ESP_OK) {
+            error = nvs_set_str(handle, key, value.c_str());
+            if (error == ESP_OK) error = nvs_commit(handle);
+            nvs_close(handle);
+        }
+        if (error != ESP_OK) LOGF("NVS: failed to save %s/%s: %s\n", space, key, esp_err_to_name(error));
+        return error == ESP_OK;
     }
 
-    void remove(const char* space, const char* key) {
+    bool remove(const char* space, const char* key) {
         Preferences prefs;
-        prefs.begin(space, false);
-        prefs.remove(key);
+        const bool removed = prefs.begin(space, false) && (!prefs.isKey(key) || prefs.remove(key));
         prefs.end();
+        if (!removed) LOGF("NVS: failed to remove %s/%s\n", space, key);
+        return removed;
     }
 }

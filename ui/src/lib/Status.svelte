@@ -2,7 +2,7 @@
     import type { SystemStatus } from "$lib/interfaces"
     import {apiRequest, type ApiResponse} from "$lib/api";
     import {busyStore} from "$lib/services/busy.svelte";
-    import {ENDPOINTS, ORIENTATION_LABELS} from "$lib/config";
+    import {ENDPOINTS, ORIENTATION_LABELS, STORAGE_PROBLEMS} from "$lib/config";
     import {formatBytes} from "$lib/format";
     import Alert from "$lib/Alert.svelte";
     import {onMount} from "svelte";
@@ -69,6 +69,9 @@
 
 {#if status.data}
     {@const data = status.data}
+    {#if data.storage !== 'ok'}
+        <div class="mb-6"><Alert {...STORAGE_PROBLEMS[data.storage]}/></div>
+    {/if}
     <div class="grid items-start gap-8 md:grid-cols-2 md:gap-6">
 
         <section>
@@ -108,6 +111,10 @@
                     <div class="grouped-row"><span>Chip</span><span class="row-value">{data.chipModel}</span></div>
                     <div class="grouped-row"><span>Firmware</span><span class="row-value select-text">{data.firmwareVersion}</span></div>
                     <div class="grouped-row"><span>Processor</span><span class="row-value">{data.cpuFreqMHz} MHz</span></div>
+                    <div class="grouped-row">
+                        <span>Settings storage</span>
+                        <span class="row-value {data.storage === 'ok' ? '' : 'font-medium text-warning'}">{data.storage === 'ok' ? 'Working' : 'Problem'}</span>
+                    </div>
                     <div class="grouped-row"><span>Uptime</span><span class="row-value">{uptime}</span></div>
                     <div class="grouped-row">
                         <span>Last reset</span>

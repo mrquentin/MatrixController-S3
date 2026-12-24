@@ -6,6 +6,7 @@
 
 #include "ota/UpdatePassword.h"
 #include "Log.h"
+#include "Storage.h"
 
 namespace {
     const char* errorName(const ota_error_t error) {
@@ -34,6 +35,8 @@ void NetworkUpload::begin() {
         _attempt = _update.claim(UpdateSource::Network, Update.size(), files);
         // A web upload or release download got there first: stop this one, whose writes then fail
         if (_attempt == 0) Update.abort();
+        // Update has only been set up at this point, the first write comes after this returns
+        if (_attempt != 0 && files) Storage::closeForUpload();
         if (_onProgress) _onProgress();
     });
     ArduinoOTA.onProgress([this](const unsigned int written, unsigned int) {
@@ -47,6 +50,9 @@ void NetworkUpload::begin() {
     });
     ArduinoOTA.onError([this](const ota_error_t error) {
         LOGF("Network upload: %s\n", errorName(error));
+        // Once a files upload succeeded, storage stays closed until the restart instead. Data is
+        // written in blocks, so a little of it may have arrived without changing the flash yet
+        if (_attempt != 0 && _update.replacesFiles()) Storage::reopenAfterFailedUpload(_update.written() > 0);
         // A wrong password is refused before anything starts
         _update.complete(_attempt, false, errorName(error));
         _attempt = 0;
