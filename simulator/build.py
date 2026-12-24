@@ -49,19 +49,25 @@ if installed() != pin:
 out = Path("ui/simulator/generated/matrix.mjs")
 out.parent.mkdir(parents=True, exist_ok=True)
 apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing"
-display = "IDisplay Font5x7 Text ScrollingText Shapes"
+display = "IDisplay Font5x7 Text ScrollingText Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
+system = "Config SystemManager net/WifiSetup net/WifiStore sensors/AutoOrientation"
 sources = [
-    "simulator/main.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp",
+    "simulator/main.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp", "simulator/boot.cpp",
+    *(path.as_posix() for path in Path("simulator/esp_qrcode").glob("*.c")),
     *(f"src/apps/{name}.cpp" for name in apps.split()),
     *(f"src/display/{name}.cpp" for name in display.split()),
+    *(f"src/{name}.cpp" for name in system.split()),
+    # Decides when setup mode tries the saved network again, on branches where it does
+    *(path.as_posix() for path in Path("src").glob("RestartPolicy.cpp")),
 ]
 
 
 def compile_source(source):
     target = Path(objects) / (source.replace("/", "_") + ".o")
+    language = ["-x", "c"] if source.endswith(".c") else ["-std=c++17"]
     subprocess.run([
-        compiler, "-std=c++17", "-O2", "-Isimulator/include", "-Iinclude", f"-I{library / 'src'}",
-        "-c", source, "-o", str(target)
+        compiler, *language, "-O2", "-Isimulator/include", "-Iinclude", f"-I{library / 'src'}",
+        "-Isimulator/esp_qrcode", "-c", source, "-o", str(target)
     ], check=True)
     return str(target)
 
@@ -72,9 +78,10 @@ with tempfile.TemporaryDirectory() as objects, ThreadPoolExecutor(os.cpu_count()
         compiler, "-O2", *pool.map(compile_source, sources),
         "--no-entry", "-sMODULARIZE", "-sSINGLE_FILE", "-sENVIRONMENT=web",
         "-sEXPORTED_RUNTIME_METHODS=ccall,HEAPU8", "-Wl,--wrap=time",
-        # Lets tasks wait, see Tasks.cpp. Instrumenting every function that calls through a pointer
-        # would double the WebAssembly, so the ones on the way into a job are listed instead
+        # Lets tasks and delay() wait, see Tasks.cpp and boot.cpp. Instrumenting every function that calls through a pointer
+        # would double the WebAssembly, so the ones on the way into a job, and the one
+        # that starts boot.cpp's fiber, are listed instead
         "-sASYNCIFY", "-sASYNCIFY_IMPORTS=leaveTask", "-sASYNCIFY_IGNORE_INDIRECT",
-        "-sASYNCIFY_ADD=taskMain,PeriodicTask::*",
+        "-sASYNCIFY_ADD=dynCall_vi,taskMain,PeriodicTask::*",
         "-o", str(out)
     ], check=True)

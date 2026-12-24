@@ -2,6 +2,7 @@
     import {onMount} from 'svelte'
     import Apps from '$lib/Apps.svelte'
     import Alert from '$lib/Alert.svelte'
+    import BoardControls from './BoardControls.svelte'
     import {active, screen} from './bridge'
     import Faults from './Faults.svelte'
     import BrowserStats from './BrowserStats.svelte'
@@ -97,6 +98,7 @@
                 <label><input type="checkbox" bind:checked={closed}/> Pit lane closed</label>
             </div>
         {/if}
+        <BoardControls bind:flipped/>
         <Faults/>
         <BrowserStats/>
         <p>128 × 64 LEDs · Browser time · Settings saved on this device</p>

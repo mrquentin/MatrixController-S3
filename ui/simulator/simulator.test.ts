@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from 'vitest'
 import {ENDPOINTS} from '$lib/config'
 import type {AppsState} from '$lib/interfaces'
 import createMatrix from './generated/matrix.mjs'
+import {picture} from './picture'
 
 // The clock shows the computer's local time, so the tests need a fixed time zone, with summer time
 process.env.TZ = 'America/Toronto'
@@ -37,19 +38,6 @@ async function start(active: string, settings: object = {}) {
             return JSON.parse(result)
         },
     }
-}
-
-/** The frame as text, one character per LED and a colour legend, so that a failure shows a readable diff. */
-function picture(frame: Uint8Array) {
-    const colors = new Map([['#000000', '.']])
-    let leds = ''
-    for (let i = 0; i < frame.length; i += 3) {
-        const color = '#' + Buffer.from(frame.subarray(i, i + 3)).toString('hex')
-        if (!colors.has(color)) colors.set(color, String.fromCharCode(64 + colors.size))
-        leds += colors.get(color)
-        if (i / 3 % WIDTH === WIDTH - 1) leds += '\n'
-    }
-    return [...colors].map(([color, letter]) => `${letter} ${color}\n`).join('') + '\n' + leds
 }
 
 const rows = (frame: Uint8Array, from: number, to: number) => frame.slice(from * WIDTH * 3, to * WIDTH * 3)

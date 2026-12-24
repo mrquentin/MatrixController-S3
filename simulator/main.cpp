@@ -33,7 +33,6 @@ namespace {
     WeatherApp weather;
     F1App race;
     TextApp message;
-    uint32_t elapsed;
     int64_t epoch;
     int condition, flag;
     bool closed;
@@ -49,6 +48,7 @@ namespace {
     }
 }
 
+uint32_t elapsed;  // boot.cpp moves it too, in a restarted board's own instance
 uint32_t millis() { return elapsed; }
 bool SystemClock::synced() { return true; }
 int64_t SystemClock::epochMs() { return epoch; }

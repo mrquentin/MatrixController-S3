@@ -33,6 +33,7 @@ private:
 constexpr auto FILE_READ = std::ios::in;
 constexpr auto FILE_WRITE = std::ios::out | std::ios::trunc;
 inline struct {
+    bool begin(bool, const char*, int, const char*) { return true; }
     File open(const char* path, const std::ios::openmode mode) {
         if (mode == FILE_WRITE && storageFault == StorageFault::OpenFails) return {};
         return {path, mode};

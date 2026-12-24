@@ -23,6 +23,7 @@ The simulator opens in your browser. Choose **Show** to switch apps or select an
 to edit its settings. Changes are stored locally in that browser. The panel can be flipped,
 paused, sped up, shown fullscreen, saved as a PNG or recorded in browsers with MediaRecorder.
 Keep the tab visible while recording: browsers stop drawing hidden tabs, so the clip freezes until you return.
+**Restart** shows what the panel does before the apps, see below.
 Vite reloads UI edits automatically. Restart the command after changing C++.
 
 For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/index.html`
@@ -46,7 +47,7 @@ Saving settings can fail because the file can't be opened, which is shown as an 
 storage is full. The firmware doesn't notice the second: it reports success, but the file is left
 empty. Reloading the page restores what was really saved, so every setting is then back to its default.
 
-WiFi, OTA, physical sensors, electrical brightness and HUB75 timing require a board. The frame rate,
+OTA, the web server, electrical brightness and HUB75 timing require a board. The frame rate,
 render time and memory below the picture are this browser's, and say nothing about a board's.
 
 To see a real panel next to the simulated one, give the development server the board's address. It
@@ -58,6 +59,32 @@ VITE_BOARD=http://matrixcontroller.local npm run simulator
 
 In PowerShell, run `$env:VITE_BOARD = 'http://matrixcontroller.local'` first. The standalone file has
 no live view and makes no network requests.
+
+### Starting, WiFi and orientation
+
+**Restart** takes the board through its test pattern, connecting and address screens to the apps. With
+**WiFi** set to a wrong password or a missing network, it shows "No WiFi", restarts into setup mode and
+shows the QR code of a setup network, which a phone can then join. Networks and passwords are made up.
+
+This runs the firmware's own `setup()` and `loop()` from `src/main.cpp`, with `WifiSetup`, `WifiStore`,
+`QrCode`, `Hub75Display`, `Config` and `SystemManager`, so the screens, their order, delays and timeouts
+are the board's. Its `delay()` waits for the simulator's time, so pausing and speeding up work here too.
+
+**Panel hangs** sets what the accelerometer reads. `AutoOrientation` and `Orientation` decide what to do
+about it, as on the board: they follow once the panel has been turned over for 400 ms, and keep the last
+orientation when it's on its side, flat or without a sensor. **Orientation** is the web UI's setting.
+**Flip** is the same as its Flipped mode: it turns the picture at once and ignores the sensor. As on the
+board, a new setting doesn't apply in setup mode until the next restart.
+
+Imitated, in `simulator/boot.cpp` and `simulator/include/`:
+
+- The radio: joining, or being turned down, always takes 2.5 seconds. A real radio may report a wrong
+  password as a lost connection instead, and the board then only gives up after 15 seconds.
+- The accelerometer chip: steady readings, available at once. The view stays level when the panel is on
+  its side.
+- A restart takes no time, and the setup network has no web page to choose a network on.
+- After the address screen, the apps the page was already running take over. They don't start afresh.
+- The setup screen has all its colours. The board shows fewer there, to refresh faster for cameras.
 
 `simulator/build.py` refuses another Emscripten version and fetches the ArduinoJson version pinned in
 `platformio.ini`. The apps are compiled against the real headers in `include/`, so a changed

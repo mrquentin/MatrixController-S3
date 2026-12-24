@@ -3,6 +3,7 @@ import {ENDPOINTS} from '$lib/config'
 import {ledPanel} from '$lib/led'
 import type {AppsState} from '$lib/interfaces'
 import type {ApiResponse} from '../src/lib/api'
+import {view} from './board.svelte'
 import createMatrix from './generated/matrix.mjs'
 
 let matrix: Awaited<ReturnType<typeof createMatrix>>
@@ -36,8 +37,8 @@ export function screen(canvas: HTMLCanvasElement) {
     const {width, height} = describe()
     const show = ledPanel(canvas, width, height)
     return (ms: number, epoch: number, weather: number, flag: number, closed: boolean, flipped: boolean, brightness: number) => {
-        const start = matrix._frame(ms, epoch, weather, flag, closed)
-        show(matrix.HEAPU8.subarray(start, start + width * height * 3), {flipped, brightness})
+        const {heap, start, turned} = view(matrix, matrix._frame(ms, epoch, weather, flag, closed), ms, flipped)
+        show(heap.subarray(start, start + width * height * 3), {flipped: turned, brightness})
     }
 }
 
