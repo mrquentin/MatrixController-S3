@@ -132,7 +132,7 @@ void setup() {
     }
 
     if (setupMode) {
-        wifiSetup.beginSetupMode(display);
+        wifiSetup.beginSetupMode(display, credentials.ssid);
         server.begin();
     } else if (wifiSetup.join(display, credentials)) {
         startNormalMode(settings);
@@ -157,8 +157,10 @@ void loop() {
         systemManager.scheduleRestart(firmwareUpdate.replacesFiles() ? "Files updated" : "Update installed");
     }
 
-    // Asked for from the web UI or the setup portal: say so on the panel until it happens
-    if (systemManager.restartPending()) {
+    // Asked for from the web UI or the setup portal, or by setup mode itself: say so on the panel until
+    // it happens. On probation everything keeps running until the firmware is accepted: restarting
+    // before that would roll it back
+    if (systemManager.restartPending() && !FirmwareUpdate::onProbation()) {
         static bool shown = false;
         if (!shown) {
             shown = true;

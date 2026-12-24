@@ -9,6 +9,7 @@
 
 #include "FirmwareVersion.h"
 #include "Log.h"
+#include "RestartPolicy.h"
 
 // The core accepts new firmware as soon as it boots unless this says otherwise; returning true
 // leaves that to FirmwareUpdate::confirmWhenHealthy()
@@ -17,9 +18,6 @@ extern "C" bool verifyRollbackLater() {
 }
 
 namespace {
-    // Long enough for a crash shortly after start-up to still roll back
-    constexpr uint32_t HealthyAfterMs = 30000;
-
     static_assert(sizeof(esp_image_header_t) == 24 && sizeof(esp_image_segment_header_t) == 8,
                   "FirmwareUpdate::CheckedLength assumes these sizes");
 
@@ -38,8 +36,12 @@ namespace {
         return nullptr;
     }
 
-    /// True while the running firmware is on probation after an update.
-    bool onProbation() {
+    // Set once the running firmware was accepted. Also if that couldn't be stored: waiting longer
+    // wouldn't help, and would keep the board from ever restarting
+    std::atomic<bool> probationOver{false};
+
+    /// True if the flash says that the running firmware still has to be accepted.
+    bool pendingVerify() {
         esp_ota_img_states_t state;
         return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK
             && state == ESP_OTA_IMG_PENDING_VERIFY;
@@ -58,9 +60,10 @@ namespace {
     }
 
     void accept() {
-        if (onProbation() && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+        if (pendingVerify() && esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
             LOGF("Update: running firmware accepted\n");
         }
+        probationOver = true;
     }
 
     const char* sourceName(const UpdateSource source) {
@@ -210,9 +213,15 @@ void FirmwareUpdate::fail(const char* reason) {
 void FirmwareUpdate::confirmWhenHealthy(const uint32_t upForMs) {
     // Only ever needed once per boot, and reading the flash state each loop would be wasted
     static bool checked = false;
-    if (checked || upForMs < HealthyAfterMs) return;
+    if (checked || upForMs < RestartPolicy::HealthyAfterMs) return;
     checked = true;
     accept();
+}
+
+bool FirmwareUpdate::onProbation() {
+    // Read from flash once: only accept() ends it, and loop() asks again and again
+    static const bool startedOnProbation = pendingVerify();
+    return startedOnProbation && !probationOver;
 }
 
 const char* FirmwareUpdate::version() {
@@ -222,8 +231,8 @@ const char* FirmwareUpdate::version() {
 void FirmwareUpdate::describe(const JsonObject out) const {
     out["version"] = version();
     out["slot"] = runningSlot();
-    out["onProbation"] = onProbation();
-    out["probationSeconds"] = HealthyAfterMs / 1000;
+    out["onProbation"] = pendingVerify();
+    out["probationSeconds"] = RestartPolicy::HealthyAfterMs / 1000;
     out["rolledBack"] = rolledBack();
     const esp_partition_t* slot = esp_ota_get_next_update_partition(nullptr);
     out["maxSize"] = slot ? slot->size : 0;
