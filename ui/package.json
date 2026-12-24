@@ -16,6 +16,7 @@
     "@tsconfig/svelte": "^5.0.9",
     "@types/node": "^24.19.4",
     "daisyui": "^5.8.2",
+    "happy-dom": "^21.0.4",
     "svelte": "^5.59.2",
     "svelte-check": "^4.7.8",
     "typescript": "~6.0.2",

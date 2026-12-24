@@ -1,9 +1,9 @@
 <script lang="ts">
-    import type {AppConfig, AppsState, ConfigState} from "$lib/interfaces";
-    import {apiRequest, type ApiResponse} from "$lib/api";
-    import {busyStore} from "$lib/services/busy.svelte";
-    import {ENDPOINTS} from "$lib/config";
-    import {onMount} from "svelte";
+    import type {ConfigState} from "$lib/interfaces";
+    import {appsStore} from "$lib/services/apps.svelte";
+    import {appForm} from "$lib/services/form.svelte";
+    import {restartStore} from "$lib/services/restart.svelte";
+    import {untrack} from "svelte";
     import {push} from "$lib/motion";
     import Alert from "$lib/Alert.svelte";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -22,58 +22,40 @@
     };
     const FALLBACK_STYLE = { icon: 'overview' as IconName, tint: 'bg-[#8e8e93]' };
 
-    let apps = $state<ApiResponse<AppsState>>({data: null, error: null});
+    let apps = $derived(appsStore.state);
+    let shownFailure = $derived(appsStore.stale && restartStore.away ? null : appsStore.failure);
+    let retry = $derived(appsStore.stale ? () => appsStore.load() : undefined);
     let openId = $state<string | null>(null);
 
-    let activeApp = $derived(apps.data?.apps.find(a => a.id === apps.data?.active));
-    let openApp = $derived(apps.data?.apps.find(a => a.id === openId));
-
-    async function load() {
-        await busyStore.run(async () => {
-            apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
-        });
-    }
-
-    // Optimistic: the UI switches at once and rolls back if the board refuses
-    async function activate(id: string) {
-        if (!apps.data) return;
-        const previous = apps.data.active;
-        apps.data.active = id;
-        apps.error = null;
-        const res = await busyStore.run(() => apiRequest<null>(ENDPOINTS.APP_ACTIVE, "POST", {id}));
-        if (res.error && apps.data) {
-            apps.data.active = previous;
-            apps.error = res.error;
-        }
-    }
+    let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
+    let openApp = $derived(apps?.apps.find(a => a.id === openId));
 
     function open(id: string | null) {
         openId = id;
+        appsStore.seenFailure();
         window.scrollTo({ top: 0 });
     }
 
-    function saved(id: string, appConfig: AppConfig) {
-        const app = apps.data?.apps.find(a => a.id === id);
-        if (app) app.config = appConfig;
-    }
-
-    onMount(load);
+    // At first, and again after every restart
+    $effect(() => {
+        restartStore.returns;
+        untrack(() => appsStore.load());
+    });
 </script>
 
 {#if openApp}
     <div in:push={{ direction: 1 }}>
         {#key openApp.id}
-            <AppDetail app={openApp} active={apps.data?.active === openApp.id}
-                       onActivate={() => activate(openApp.id)} onBack={() => open(null)}
-                       onSaved={c => saved(openApp.id, c)}/>
+            <AppDetail app={openApp} active={apps?.active === openApp.id} failure={shownFailure} onRetry={retry}
+                       onActivate={() => appsStore.activate(openApp)} onBack={() => open(null)}/>
         {/key}
     </div>
 {:else}
     <div in:push={{ direction: -1 }}>
         <PageHeader title="Apps"/>
 
-        {#if apps.error}
-            <div class="mb-6"><Alert title="Couldn't reach the controller" message={apps.error}/></div>
+        {#if shownFailure}
+            <div class="mb-6"><Alert {...shownFailure} onAction={retry}/></div>
         {/if}
 
         {#if config}
@@ -82,13 +64,14 @@
             </div>
         {/if}
 
-        {#if apps.data}
+        {#if apps}
             <section>
                 <h2 class="section-header">Library</h2>
                 <ul class="grouped">
-                    {#each apps.data.apps as app (app.id)}
+                    {#each apps.apps as app (app.id)}
                         {@const style = APP_STYLE[app.id] ?? FALLBACK_STYLE}
-                        {@const isActive = apps.data.active === app.id}
+                        {@const isActive = apps.active === app.id}
+                        {@const form = appForm(app.id)}
                         <li class="grouped-row gap-0 p-0">
                             <button type="button" class="pressable-row flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left transition-colors"
                                     onclick={() => open(app.id)}>
@@ -97,8 +80,8 @@
                                 </span>
                                 <span class="min-w-0">
                                     <span class="block truncate">{app.name}</span>
-                                    <span class="block text-[0.8125rem] {isActive ? 'text-success' : 'text-base-content/50'}">
-                                        {isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
+                                    <span class="block text-[0.8125rem] {form.dirty || form.failure ? 'text-warning' : isActive ? 'text-success' : 'text-base-content/50'}">
+                                        {form.dirty || form.retry ? 'Changes not saved' : form.failure ? 'Last change was lost' : isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
                                     </span>
                                 </span>
                                 <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
@@ -110,7 +93,7 @@
                                     </span>
                                 {:else}
                                     <button type="button" class="pressable h-7 rounded-full bg-primary/12 px-3.5 text-[0.8125rem] font-semibold text-primary"
-                                            onclick={() => activate(app.id)} aria-label="Show {app.name} on the panel">
+                                            onclick={() => appsStore.activate(app)} aria-label="Show {app.name} on the panel">
                                         Show
                                     </button>
                                 {/if}
