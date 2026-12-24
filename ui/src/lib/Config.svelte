@@ -1,7 +1,7 @@
 <script lang="ts">
     import {apiRequest, type ApiResponse} from "$lib/api";
     import {keepEdits, requestFailure, saveFailure, settleForm, type Failure} from "$lib/failures";
-    import {checkVersion, waitForBoard} from "$lib/restart";
+    import {askBoard, checkVersion, waitForBoard} from "$lib/restart";
     import type {ConfigState, OrientationMode, SystemConfig, UpdateStatus, WifiState} from "$lib/interfaces";
     import Alert from "$lib/Alert.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
@@ -71,7 +71,16 @@
 
     function show(page: typeof subpage) {
         subpage = page;
+        // Updates end in a restart
+        if (page === 'firmware') noteStart();
         window.scrollTo({ top: 0 });
+    }
+
+    // When the controller last started, to tell once it has restarted
+    let startedAt: number | undefined;
+
+    async function noteStart() {
+        startedAt = (await askBoard())?.startedAt ?? startedAt;
     }
 
     // Asks the controller for something that ends in a restart. When it is expected back on this
@@ -79,7 +88,10 @@
     async function restartWith(url: string, body: object | undefined,
                                notice: { title: string, message: string }, comesBack: boolean) {
         actionFailure = null;
-        const response = await busyStore.run(() => apiRequest<null>(url, "POST", body));
+        const response = await busyStore.run(async () => {
+            await noteStart();
+            return apiRequest<null>(url, "POST", body);
+        });
         if (response.error) {
             actionFailure = requestFailure(response, "The controller didn't restart");
             return;
@@ -93,11 +105,11 @@
         // The notice is at the top, the buttons that restart are at the bottom
         window.scrollTo({ top: 0 });
         // Give it time to actually go down before asking
-        if (comesBack) setTimeout(waitForRestart, 5000);
+        if (comesBack) setTimeout(() => waitForRestart(startedAt), 5000);
     }
 
-    async function waitForRestart() {
-        const version = await waitForBoard();
+    async function waitForRestart(startedAt?: number) {
+        const version = await waitForBoard(startedAt);
         // Keeps the notice up while the page reloads
         if (version !== null && checkVersion(version)) return;
         restarting = null;

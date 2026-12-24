@@ -210,7 +210,7 @@
             </div>
         </div>
         {#if status.onProbation}
-            <p class="section-footer">Just updated: if this version crashes or restarts in its first {status.probationSeconds} seconds, the controller goes back to the previous one.</p>
+            <p class="section-footer">Just updated: if this version crashes or loses power in its first {status.probationSeconds} seconds, the controller goes back to the previous one.</p>
         {/if}
     </section>
 
