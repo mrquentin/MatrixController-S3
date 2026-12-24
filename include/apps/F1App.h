@@ -31,6 +31,12 @@ private:
     // Background task
     void poll();
 
+    /// Drops the answer to a request already underway, and takes the flag in the next answer as
+    /// one that was already out. Call with _mutex locked.
+    void startOver();
+    /// True once _state is too old to show. Call with _mutex locked.
+    [[nodiscard]] bool isStale(uint32_t nowMs) const;
+
     void renderLive(IDisplay& display, uint32_t nowMs);
     /// Practice and qualifying: session label and time left on top, then the top 3.
     void renderTopDrivers(IDisplay& display, uint32_t nowMs, const char* label) const;
@@ -41,14 +47,14 @@ private:
     mutable std::mutex _mutex;
     std::string _host;
     int32_t _port = 10101;
-    uint32_t _generation = 0;     // bumped when the address changes, to drop answers from the old one
+    uint32_t _generation = 0;     // bumped by startOver(), to drop answers from before it
+    bool _answered = false;       // whether MultiViewer answered since startOver()
     Status _status = Status::NotConfigured;
-    F1::LiveState _state;
-    uint32_t _lastSuccessMs = 0;
+    F1::LiveState _state;         // the last live answer
 
     // Flag changes, tracked on the render side to show new flags full screen for a moment
     F1::Flag _flag = F1::Flag::None;
-    bool _flagKnown = false;      // false until the first live frame, whose flag is not "new"
+    bool _flagKnown = false;      // false until the first live answer is drawn, whose flag is not "new"
     uint32_t _flagChangedMs = 0;
 };
 
