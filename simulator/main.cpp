@@ -33,22 +33,23 @@ namespace {
     WeatherApp weather;
     F1App race;
     TextApp message;
-    uint32_t elapsed;
     int64_t epoch;
     int condition, flag;
     bool closed;
     std::string response;
     const char* error;
 
-    /// Like sendFailure() in src/apps/AppRoutes.cpp, with the reason in requestError()
+    /// Like sendFailure() in src/apps/AppRoutes.cpp, with the reason in requestError(). A Restart loses nothing
+    /// here: the page keeps the apps it runs
     bool failed(const AppManager::Result result) {
         if (result == AppManager::Result::Ok) return false;
-        error = result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost at the next restart"
+        error = result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost when this page is reloaded"
                                                        : "unknown app";
         return true;
     }
 }
 
+uint32_t elapsed;  // boot.cpp moves it too, in a restarted board's own instance
 uint32_t millis() { return elapsed; }
 bool SystemClock::synced() { return true; }
 int64_t SystemClock::epochMs() { return epoch; }
