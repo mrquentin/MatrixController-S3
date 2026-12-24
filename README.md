@@ -22,6 +22,7 @@ npm run simulator
 The simulator opens in your browser. Choose **Show** to switch apps or select an app's name
 to edit its settings. Changes are stored locally in that browser. The panel can be flipped,
 paused, sped up, shown fullscreen, saved as a PNG or recorded in browsers with MediaRecorder.
+Keep the tab visible while recording: browsers stop drawing hidden tabs, so the clip freezes until you return.
 Vite reloads UI edits automatically. Restart the command after changing C++.
 
 For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/index.html`

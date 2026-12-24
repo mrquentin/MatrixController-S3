@@ -1,6 +1,8 @@
 """Exercise the built simulator in headless Chromium without a server or board."""
+from base64 import b64encode
 from importlib.metadata import version
 from pathlib import Path
+import time
 from playwright.sync_api import sync_playwright
 
 # Each Playwright version drives its own Chromium, so use the one CI installs
@@ -9,6 +11,48 @@ if (found := f"playwright=={version('playwright')}") != wanted:
     raise SystemExit(f"The smoke test needs {wanted}, but {found} is installed (see README.md).")
 
 dist = Path(__file__).resolve().parents[1] / "ui/simulator/dist"
+
+# Returns a clip's length, how much its last frame looks like the panel now and like its own first frame:
+# the share of lit pixels they have in common, as compression shifts the colors. A recorded WebM file only
+# knows its length after seeking to the end.
+PLAY = """async clip => {
+    const video = document.createElement('video')
+    const event = name => new Promise((resolve, reject) => {
+        video['on' + name] = resolve
+        video.onerror = () => reject(new Error('Unplayable clip: ' + video.error.message))
+        setTimeout(() => reject(new Error('The clip does not play: no ' + name)), 5000)
+    })
+    video.muted = true
+    video.src = 'data:video/webm;base64,' + clip
+    await event('loadeddata')
+    const panel = document.querySelector('canvas')
+    const lit = source => {
+        const canvas = new OffscreenCanvas(panel.width, panel.height)
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(source, 0, 0)
+        const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        return Array.from({length: data.length / 4}, (_, i) => Math.max(...data.subarray(i * 4, i * 4 + 3)) > 80)
+    }
+    const seek = async time => {
+        video.currentTime = time
+        await event('seeked')
+        // A busy browser may not have the picture ready yet, and then draws nothing
+        const end = performance.now() + 2000
+        let picture = lit(video)
+        while (!picture.includes(true) && performance.now() < end) {
+            await new Promise(resolve => setTimeout(resolve, 20))
+            picture = lit(video)
+        }
+        return picture
+    }
+    const likeness = (one, other) => {
+        const count = match => one.filter((on, i) => match(on, other[i])).length
+        return count((a, b) => a && b) / (count((a, b) => a || b) || 1)
+    }
+    const last = await seek(1e6)
+    const length = video.duration
+    return [length, likeness(last, lit(panel)), likeness(last, await seek(0)), last.includes(true)]
+}"""
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
@@ -31,9 +75,23 @@ with sync_playwright() as playwright:
 
     page.get_by_text("This browser, not a board").wait_for()
     assert not page.get_by_text("Live view").count()
+    def record(name, during=lambda: page.wait_for_timeout(1200), still=True):
+        button("Record").click()
+        start = time.monotonic()
+        during()
+        with page.expect_download() as clip:
+            button("Stop & save").click()
+            expected = time.monotonic() - start
+        assert clip.value.suggested_filename == "matrix-clip.webm"
+        length, likeness, unmoved, lit = page.evaluate(PLAY, b64encode(clip.value.path().read_bytes()).decode())
+        print(f"{name}: {length:.2f}s clip of {expected:.2f}s, last frame {likeness:.0%} like the panel")
+        assert abs(length - expected) < 0.5 and length > 0.1, name
+        assert lit and (likeness > 0.6 if still else unmoved < 0.6), name
+
     button("Pause").click()
     assert page.locator("aside svg").first.bounding_box()["width"] < 40
     clock = frame()
+    record("paused")
     button("Flip").click()
     changed(clock)
     button("Flip").click()
@@ -50,13 +108,42 @@ with sync_playwright() as playwright:
     race = frame()
     page.get_by_label("Sample race").select_option(label="Red")
     changed(race)
-    button("Show Text on the panel").click()
+    # Running, but with a picture that doesn't change
+    red = frame()
+    button("Show Weather on the panel").click()
+    changed(red)
     button("Resume").click()
+    still = frame()
+    record("still picture")
+    assert frame() == still
+
+    def pressed_halfway(label):
+        page.wait_for_timeout(800)
+        button(label).click()
+        page.wait_for_timeout(800)
+
+    button("Show Text on the panel").click()
+    changed(still)
+    record("running", still=False)
+    record("paused halfway", lambda: pressed_halfway("Pause"))
+    record("resumed halfway", lambda: pressed_halfway("Resume"), still=False)
+    button("Pause").click()
+    record("stopped at once", lambda: None)
+    button("Resume").click()
+    # A browser that never delivers a frame: a canvas nobody paints on
+    page.evaluate("""() => {
+        const blank = document.createElement('canvas')
+        blank.getContext('2d')
+        HTMLCanvasElement.prototype.captureStream = new Proxy(HTMLCanvasElement.prototype.captureStream,
+            {apply: (capture, _, args) => Reflect.apply(capture, blank, args)})
+    }""")
     button("Record").click()
-    changed(frame())
-    with page.expect_download() as clip:
-        button("Stop & save").click()
-    assert clip.value.path().stat().st_size > 0
+    button("Stop & save").click()
+    page.get_by_role("alert").get_by_text("The browser captured no picture.").wait_for()
+    page.evaluate("MediaRecorder.isTypeSupported = () => false")
+    button("Record").click()
+    page.get_by_role("alert").get_by_text("This browser can't record video.").wait_for()
+    button("Record").wait_for()
     page.get_by_text("Text", exact=True).click()
     page.locator("textarea").fill("Test matrix")
     button("Save changes").click()
@@ -85,4 +172,4 @@ with sync_playwright() as playwright:
     page.get_by_label("Sample race").wait_for()
     assert not errors, errors
     browser.close()
-    print("Passed clock, weather, F1, scrolling text, persistence and faults")
+    print("Passed clock, weather, F1, scrolling text, clips, persistence and faults")
