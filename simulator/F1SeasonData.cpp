@@ -131,6 +131,13 @@ int seasonResponse(const String& url, JsonDocument& doc, const JsonDocument* fil
             sample[0]["country_code"] = "BRA";
         } else if (has(url, "standings.json")) {
             writeStandings(sample["MRData"]["StandingsTable"].to<JsonObject>(), has(url, "constructor"), has(url, "/6/"));
+        } else if (has(url, "/circuits/")) {
+            // The first of two winners there, then the last
+            const bool last = has(url, "offset=1");
+            sample["MRData"]["total"] = "2";
+            JsonObject race = sample["MRData"]["RaceTable"]["Races"][0].to<JsonObject>();
+            race["season"] = last ? "2025" : "1973";
+            race["Results"][0]["Driver"]["familyName"] = entries[last ? 1 : 0].name;
         } else if (has(url, "results.json")) {
             writeResult(sample["MRData"]["RaceTable"]["Races"][0].to<JsonObject>());
         } else {

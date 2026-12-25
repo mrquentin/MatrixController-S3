@@ -99,6 +99,10 @@ void F1SeasonFeed::refresh() {
         if (next->startMs - nowMs < ForecastReachMs) {
             update(_forecastDue, ForecastEveryMs, [&] { return fetchForecast(*next, season); });
         }
+        const F1::Circuit* track = F1::nextTrack(season, nowMs);
+        if (track && season.trackWinner.meetingKey != next->meetingKey) {
+            update(_winnerDue, 0, [&] { return fetchTrackWinner(*track, next->meetingKey, season); });
+        }
     }
 
     const int year = yearOf(nowMs);
@@ -144,6 +148,24 @@ bool F1SeasonFeed::fetchForecast(const F1::Session& session, F1::Season& season)
     JsonDocument doc;
     if (fetchJson(url, doc) != HTTP_CODE_OK || !F1::parseForecast(doc.as<JsonObjectConst>(), season.forecast)) return false;
     season.forecast.sessionStartMs = session.startMs;
+    return true;
+}
+
+bool F1SeasonFeed::fetchTrackWinner(const F1::Circuit& circuit, const int meetingKey, F1::Season& season) const {
+    JsonDocument filter;
+    F1::winnersFilter(filter);
+    int total = 0;
+    F1::TrackWinner winner;
+    const auto fetch = [&](const int offset) {
+        JsonDocument doc;
+        const std::string url = std::string("https://api.jolpi.ca/ergast/f1/circuits/") + circuit.id +
+                                "/results/1.json?limit=1&offset=" + std::to_string(offset);
+        return fetchJson(url.c_str(), doc, &filter) == HTTP_CODE_OK && F1::parseWinners(doc.as<JsonObjectConst>(), total, winner);
+    };
+    // It lists the oldest first and can't turn that around, so the first answer only tells where the last one is
+    if (!fetch(0) || (total > 1 && !fetch(total - 1))) return false;
+    winner.meetingKey = meetingKey;
+    season.trackWinner = std::move(winner);
     return true;
 }
 

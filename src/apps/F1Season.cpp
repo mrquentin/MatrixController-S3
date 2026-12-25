@@ -31,6 +31,13 @@ namespace F1 {
         return nullptr;
     }
 
+    const Circuit* nextTrack(const Season& season, const int64_t nowMs) {
+        const Session* next = nextSession(season, nowMs);
+        if (!next || season.meeting.key != next->meetingKey) return nullptr;
+        if (season.meeting.name.find("TESTING") != std::string::npos) return nullptr;
+        return findCircuit(next->circuitKey);
+    }
+
     std::string shortSessionName(const std::string& name) {
         if (name.rfind("Practice ", 0) == 0) return "FP" + name.substr(strlen("Practice "));
         if (name == "Sprint Qualifying" || name == "Sprint Shootout") return "SPRINT QUALI";
@@ -81,6 +88,25 @@ namespace F1 {
         if (!temperature.is<float>()) return false;
         forecast.temperature = temperature;
         forecast.rainChance = answer["hourly"]["precipitation_probability"][0] | 0;
+        return true;
+    }
+
+    void winnersFilter(JsonDocument& filter) {
+        filter["MRData"]["total"] = true;
+        JsonObject race = filter["MRData"]["RaceTable"]["Races"][0].to<JsonObject>();
+        race["season"] = true;
+        race["Results"][0]["Driver"]["familyName"] = true;
+    }
+
+    bool parseWinners(const JsonObjectConst answer, int& total, TrackWinner& winner) {
+        const JsonObjectConst data = answer["MRData"];
+        if (!data["total"].is<const char*>()) return false;
+        total = intOf(data["total"]);
+        const JsonArrayConst races = data["RaceTable"]["Races"];
+        if (races.size() == 0) return total == 0;
+        const JsonObjectConst race = races[races.size() - 1];
+        winner.name = plainCapitals(race["Results"][0]["Driver"]["familyName"] | "");
+        winner.year = intOf(race["season"]);
         return true;
     }
 

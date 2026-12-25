@@ -33,6 +33,8 @@ namespace F1 {
 
     // Between sessions. Times are shown in the board's time zone
     void drawCountdown(IDisplay& display, const Season& season, const Session& next, int64_t nowMs);
+    /// The circuit of the next Grand Prix, as from nextTrack().
+    void drawTrack(IDisplay& display, const Circuit& track, const Season& season, int64_t nowMs);
     void drawStandings(IDisplay& display, const char* title, const Standings& standings, int page, const Season& season, int64_t nowMs);
     void drawResult(IDisplay& display, int page, const Season& season, int64_t nowMs);
 }

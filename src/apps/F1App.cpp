@@ -81,6 +81,7 @@ void F1App::settings(AppSettings& settings) {
     settings.select("screenSeconds", "Time per screen", _screenSeconds,
                     {{"10", "10 seconds"}, {"15", "15 seconds"}, {"20", "20 seconds"}, {"30", "30 seconds"}});
     settings.toggle("countdown", "Between sessions: countdown", _showCountdown);
+    settings.toggle("track", "Between sessions: next track", _showTrack);
     settings.toggle("drivers", "Between sessions: driver standings", _showDrivers);
     settings.toggle("teams", "Between sessions: team standings", _showTeams);
     settings.toggle("result", "Between sessions: last race result", _showResult);
@@ -235,10 +236,12 @@ bool F1App::renderBetween(IDisplay& display, const uint32_t nowMs) {
     const F1::Session* next = F1::nextSession(*season, epochMs);
 
     const int countdown = _showCountdown && next ? 1 : 0;
+    const F1::Circuit* circuit = _showTrack ? F1::nextTrack(*season, epochMs) : nullptr;
+    const int track = circuit ? 1 : 0;
     const int drivers = _showDrivers ? pagesFor(season->drivers.rows.size(), places()) : 0;
     const int teams = _showTeams ? pagesFor(season->teams.rows.size(), places()) : 0;
     const int result = _showResult ? pagesFor(season->lastRace.rows.size(), places()) : 0;
-    const int count = countdown + drivers + teams + result;
+    const int count = countdown + track + drivers + teams + result;
     if (count == 0) return false;
 
     if (!_betweenShown) {
@@ -251,6 +254,11 @@ bool F1App::renderBetween(IDisplay& display, const uint32_t nowMs) {
         return true;
     }
     screen -= countdown;
+    if (screen < track) {
+        F1::drawTrack(display, *circuit, *season, epochMs);
+        return true;
+    }
+    screen -= track;
     if (screen < drivers) {
         F1::drawStandings(display, "DRIVERS", season->drivers, screen, *season, epochMs);
         return true;

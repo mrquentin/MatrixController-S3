@@ -174,7 +174,7 @@ describe('race', () => {
 })
 
 describe('between sessions', () => {
-    const SCREENS = ['countdown', 'drivers', 'teams', 'result']
+    const SCREENS = ['countdown', 'track', 'drivers', 'teams', 'result']
 
     it('shows each screen in turn', async () => {
         const panel = await startF1()
@@ -193,14 +193,28 @@ describe('between sessions', () => {
             matrix._selectF1Session(0, STATES.none)
             const pictures = new Set<string>()
             // The clock stands still, so that every picture is another screen
-            for (let ms = 0; ms < 80_000; ms += 5000) pictures.add(picture(frame({ms, epoch: EPOCH})))
+            for (let ms = 0; ms < 100_000; ms += 5000) pictures.add(picture(frame({ms, epoch: EPOCH})))
             return pictures
         }
         const all = await shown({})
         const without = await shown({[screen]: false})
-        expect(all.size).toBe(4)
-        expect(without.size).toBe(3)
+        expect(all.size).toBe(SCREENS.length)
+        expect(without.size).toBe(SCREENS.length - 1)
         for (const each of without) expect(all).toContain(each)
+    })
+
+    it('has no track screen before testing', async () => {
+        const shown = async (meeting: string, track: boolean) => {
+            const {matrix, frame, request} = await start('f1')
+            matrix.seasonReply = (url: string) => url.includes('/meetings?')
+                ? JSON.stringify({status: 200, body: JSON.stringify([{meeting_key: 1, meeting_name: meeting, country_code: 'BRN'}])}) : ''
+            request('configure', {id: 'f1', config: {countdown: false, drivers: false, teams: false, track}})
+            matrix._selectF1Session(0, STATES.none)
+            return new Set(Array.from({length: 10}, (_, i) => picture(frame({ms: i * 5000, epoch: EPOCH}))))
+        }
+        // Only the result is left
+        expect((await shown('Pre-Season Testing', true))).toEqual(await shown('Pre-Season Testing', false))
+        expect((await shown('Bahrain Grand Prix', true)).size).toBe(2)
     })
 
     it('goes live by itself, and comes back ten minutes after the end', async () => {
@@ -217,7 +231,7 @@ describe('between sessions', () => {
     })
 
     it('counts down to the start, then says that it is on', async () => {
-        const {matrix, frame} = await start('f1', {f1: {host: 'simulator', drivers: false, teams: false, result: false}})
+        const {matrix, frame} = await start('f1', {f1: {host: 'simulator', track: false, drivers: false, teams: false, result: false}})
         matrix._selectF1Session(0, STATES.none)
         // The sample weekend starts four days later at 17:30 UTC
         const first = Date.UTC(2026, 5, 5, 17, 30)

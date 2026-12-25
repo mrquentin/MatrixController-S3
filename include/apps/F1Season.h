@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <ArduinoJson.h>
+#include "apps/F1Look.h"
 
 /// What the F1 app shows between sessions: the coming sessions (from OpenF1), the standings and the last
 /// result (from Jolpica) and the weather at the track (from Open-Meteo). Only the data and its parsing, no
@@ -30,6 +31,13 @@ namespace F1 {
         int64_t sessionStartMs = 0;   // the session it is for, 0 for none
         float temperature = 0;        // in °C
         int rainChance = 0;           // in %
+    };
+
+    /// Who won the latest race at the circuit of the next session.
+    struct TrackWinner {
+        int meetingKey = 0;           // the meeting it was looked up for, 0 while unknown
+        std::string name;             // in capitals, empty for a circuit without a race so far
+        int year = 0;
     };
 
     struct Standing {
@@ -66,6 +74,7 @@ namespace F1 {
         std::vector<Session> sessions;  // coming ones, soonest first; past ones may still be in it
         Meeting meeting;                // of the next session
         Forecast forecast;
+        TrackWinner trackWinner;
         Standings drivers;
         Standings teams;
         RaceResult lastRace;
@@ -73,6 +82,10 @@ namespace F1 {
 
     /// The first session that isn't over yet, or nullptr.
     const Session* nextSession(const Season& season, int64_t nowMs);
+
+    /// The circuit of the next session, or nullptr if there is nothing to tell about it: it isn't known, its
+    /// meeting isn't (yet), or that is testing instead of a Grand Prix.
+    const Circuit* nextTrack(const Season& season, int64_t nowMs);
 
     /// "Practice 1" to "FP1", "Sprint Qualifying" to "SPRINT QUALI" and so on.
     std::string shortSessionName(const std::string& name);
@@ -86,6 +99,10 @@ namespace F1 {
     bool parseMeeting(JsonArrayConst answer, Meeting& meeting);
 
     bool parseForecast(JsonObjectConst answer, Forecast& forecast);
+
+    void winnersFilter(JsonDocument& filter);
+    /// Winners at a circuit, oldest first: how many there are, and the last one of the answer.
+    bool parseWinners(JsonObjectConst answer, int& total, TrackWinner& winner);
 
     void standingsFilter(JsonDocument& filter);
     /// Drivers' or teams' standings, whichever the answer has.

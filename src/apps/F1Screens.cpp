@@ -220,6 +220,11 @@ namespace F1 {
             drawFooter(display, text, TitleColor, when);
         }
 
+        void drawMeeting(IDisplay& display, const Meeting& meeting) {
+            const bool flag = drawCountryFlag(display, 1, 11, meeting.country);
+            drawText(display, flag ? 13 : 1, 11, meeting.name, TitleColor, Small);
+        }
+
         std::string pageText(const int page, const size_t rows) {
             const int first = page * RowsPerPage + 1;
             return std::to_string(first) + "-" + std::to_string(std::min<int>(first + RowsPerPage - 1, static_cast<int>(rows)));
@@ -384,10 +389,7 @@ namespace F1 {
         const bool known = season.meeting.key == next.meetingKey;
         const bool started = next.startMs <= nowMs;
         drawHeader(display, started ? "ON TRACK" : "NEXT", next.name);
-        if (known) {
-            const bool flag = drawCountryFlag(display, 1, 11, season.meeting.country);
-            drawText(display, flag ? 13 : 1, 11, season.meeting.name, TitleColor, Small);
-        }
+        if (known) drawMeeting(display, season.meeting);
         if (started) {
             drawTextCentered(display, 24, "LIVE NOW", GainedColor, Fonts::Font5x7, 2);
             drawTextCentered(display, 45, "OPEN IT IN MULTIVIEWER", Colors::White, Small);
@@ -417,6 +419,30 @@ namespace F1 {
             else snprintf(weather, sizeof(weather), "%dC DRY", degrees);
         }
         drawFooter(display, localTime(next.startMs, nowMs), TitleColor, weather);
+    }
+
+    void drawTrack(IDisplay& display, const Circuit& track, const Season& season, const int64_t nowMs) {
+        drawHeader(display, "TRACK", track.name);
+        drawMeeting(display, season.meeting);
+
+        int32_t top = RowsY - 2;
+        const auto drawFact = [&](const std::string& label, const std::string& value) {
+            if ((top - RowsY + 2) / RowHeight % 2 == 0) {
+                display.fillRect(0, static_cast<int16_t>(top), static_cast<int16_t>(display.width()), RowHeight, RowColor);
+            }
+            drawText(display, 1, top + 1, label, Colors::White, Small);
+            drawTextRight(display, display.width() - 1, top + 1, value, Colors::White, Small);
+            top += RowHeight;
+        };
+        drawFact("LENGTH", std::string(track.length) + " KM");
+        drawFact("LAPS", std::to_string(track.laps));
+        drawFact("LAP RECORD", track.record);
+        drawFact("RECORD BY", std::string(track.recordBy) + " " + std::to_string(track.recordYear));
+        const TrackWinner& winner = season.trackWinner;
+        if (winner.meetingKey == season.meeting.key && !winner.name.empty()) {
+            drawFact(std::to_string(winner.year) + " WINNER", winner.name);
+        }
+        drawNextFooter(display, season, nowMs);
     }
 
     void drawStandings(IDisplay& display, const char* title, const Standings& standings, const int page,

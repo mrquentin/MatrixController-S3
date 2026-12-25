@@ -185,10 +185,12 @@ During a session the panel shows live timing from [MultiViewer](https://multivie
 the order with gaps, places gained and tyres in a race, best laps in practice and qualifying, flags, and full-screen
 overtakes and battles in the top 10. The timing follows MultiViewer's video, so it doesn't give anything away.
 
-Between sessions, or without MultiViewer, it rotates through a countdown with the weather at the track, the
-standings and the last result. Those come from [OpenF1](https://openf1.org), [Jolpica](https://github.com/jolpica/jolpica-f1)
-and [Open-Meteo](https://open-meteo.com), which need no account. Team colours and names, driver
-countries and circuit positions are in `src/apps/F1Look.cpp`: check them when a new season starts.
+Between sessions, or without MultiViewer, it rotates through a countdown with the weather at the track,
+facts about the next track (not before testing), the standings and the last result. Those come from
+[OpenF1](https://openf1.org), [Jolpica](https://github.com/jolpica/jolpica-f1) and
+[Open-Meteo](https://open-meteo.com), which need no account. Team colours and names, driver countries and
+circuits (position, length, laps and lap record, the last three from formula1.com) are in
+`src/apps/F1Look.cpp`: check them when a new season starts, and the lap record after a race that broke it.
 
 ## Building and flashing
 

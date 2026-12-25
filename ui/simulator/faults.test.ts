@@ -13,7 +13,7 @@ const FAULTS = {latency: 0, weather: REPLY.ok, race: REPLY.ok, storage: STORAGE.
 const NOT_SAVED = "Applied, but couldn't be saved: it's lost when this page is reloaded"
 
 // Without the screens between sessions, F1 says what is wrong with MultiViewer
-const NO_SCREENS = {countdown: false, drivers: false, teams: false, result: false}
+const NO_SCREENS = {countdown: false, track: false, drivers: false, teams: false, result: false}
 
 /** A panel that has just drawn its first frame, at 0 ms, with weather and F1 set up. */
 async function start(active: string, faults: Partial<typeof FAULTS> = {}) {

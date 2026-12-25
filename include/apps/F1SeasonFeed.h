@@ -31,6 +31,7 @@ private:
     bool fetchSessions(int64_t nowMs, F1::Season& season) const;
     bool fetchMeeting(int key, F1::Season& season) const;
     bool fetchForecast(const F1::Session& session, F1::Season& season) const;
+    bool fetchTrackWinner(const F1::Circuit& circuit, int meetingKey, F1::Season& season) const;
     bool fetchStandings(const char* kind, int year, F1::Standings& standings) const;
     bool fetchResult(int year, F1::Season& season) const;
     void publish(const F1::Season& season);
@@ -42,7 +43,7 @@ private:
     std::shared_ptr<const F1::Season> _season = std::make_shared<F1::Season>();
 
     // Only touched by the task
-    Due _sessionsDue, _meetingDue, _forecastDue, _driversDue, _teamsDue, _resultDue;
+    Due _sessionsDue, _meetingDue, _forecastDue, _winnerDue, _driversDue, _teamsDue, _resultDue;
 };
 
 #endif

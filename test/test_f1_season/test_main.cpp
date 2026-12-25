@@ -51,6 +51,46 @@ void test_session_names() {
     TEST_ASSERT_EQUAL_STRING("RACE", F1::shortSessionName("Race").c_str());
 }
 
+void test_track_winner() {
+    const JsonDocument doc = filtered(R"({"MRData":{"limit":"1","offset":"42","total":"43","RaceTable":{"circuitId":"interlagos","Races":[
+        {"season":"2024","round":"21","raceName":"Brazilian Grand Prix","Results":[{"number":"1","position":"1","Driver":{"driverId":"perez","familyName":"Pérez"}}]}]}}})",
+                                      F1::winnersFilter);
+    F1::TrackWinner winner;
+    int total = 0;
+    TEST_ASSERT_TRUE(F1::parseWinners(doc.as<JsonObjectConst>(), total, winner));
+    TEST_ASSERT_EQUAL(43, total);
+    TEST_ASSERT_EQUAL_STRING("PEREZ", winner.name.c_str());
+    TEST_ASSERT_EQUAL(2024, winner.year);
+
+    // A new circuit has no winner, which isn't a failure. An answer without the list is
+    F1::TrackWinner none;
+    const JsonDocument empty = filtered(R"({"MRData":{"total":"0","RaceTable":{"Races":[]}}})", F1::winnersFilter);
+    TEST_ASSERT_TRUE(F1::parseWinners(empty.as<JsonObjectConst>(), total, none));
+    TEST_ASSERT_EQUAL(0, total);
+    TEST_ASSERT_TRUE(none.name.empty());
+    const JsonDocument error = filtered(R"({"detail":"Not found."})", F1::winnersFilter);
+    TEST_ASSERT_FALSE(F1::parseWinners(error.as<JsonObjectConst>(), total, none));
+}
+
+void test_next_track() {
+    F1::Season season;
+    TEST_ASSERT_NULL(F1::nextTrack(season, 0));
+    F1::Session session;
+    session.endMs = 1000;
+    session.meetingKey = 5;
+    session.circuitKey = 63;
+    season.sessions.push_back(session);
+    // The meeting isn't known yet
+    TEST_ASSERT_NULL(F1::nextTrack(season, 0));
+    season.meeting = {5, "PRE-SEASON TESTING", "BRN"};
+    TEST_ASSERT_NULL(F1::nextTrack(season, 0));
+    season.meeting.name = "BAHRAIN GP";
+    TEST_ASSERT_NOT_NULL(F1::nextTrack(season, 0));
+    TEST_ASSERT_EQUAL_STRING("SAKHIR", F1::nextTrack(season, 0)->name);
+    season.sessions[0].circuitKey = 9999;
+    TEST_ASSERT_NULL(F1::nextTrack(season, 0));
+}
+
 void test_meeting() {
     const JsonDocument doc = filtered(R"([{"meeting_key":1296,"meeting_name":"São Paulo Grand Prix","location":"São Paulo","country_code":"BRA"}])",
                                       F1::meetingFilter);
@@ -161,6 +201,8 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_sessions);
     RUN_TEST(test_session_names);
+    RUN_TEST(test_track_winner);
+    RUN_TEST(test_next_track);
     RUN_TEST(test_meeting);
     RUN_TEST(test_driver_standings_and_moves);
     RUN_TEST(test_team_standings);

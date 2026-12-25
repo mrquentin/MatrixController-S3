@@ -90,33 +90,33 @@ namespace F1 {
         };
 
         constexpr Circuit Circuits[] = {
-            {2, 52.0786f, -1.0169f},    // Silverstone
-            {4, 47.5789f, 19.2486f},    // Hungaroring
-            {7, 50.4372f, 5.9714f},     // Spa-Francorchamps
-            {9, 30.1328f, -97.6411f},   // Austin
-            {10, -37.8497f, 144.968f},  // Melbourne
-            {12, 2.7608f, 101.738f},    // Kuala Lumpur
-            {14, -23.7036f, -46.6997f}, // Interlagos
-            {15, 41.57f, 2.2611f},      // Catalunya
-            {19, 47.2197f, 14.7647f},   // Spielberg
-            {22, 43.7347f, 7.4206f},    // Monaco
-            {23, 45.5f, -73.5228f},     // Montreal
-            {39, 45.6156f, 9.2811f},    // Monza
-            {46, 34.8431f, 136.541f},   // Suzuka
-            {49, 31.3389f, 121.22f},    // Shanghai
-            {55, 52.3888f, 4.5409f},    // Zandvoort
-            {59, 40.9517f, 29.405f},    // Istanbul
-            {61, 1.2914f, 103.864f},    // Singapore
-            {63, 26.0325f, 50.5106f},   // Sakhir
-            {65, 19.4042f, -99.0907f},  // Mexico City
-            {70, 24.4672f, 54.6031f},   // Yas Marina
-            {144, 40.3725f, 49.8533f},  // Baku
-            {147, 37.227f, -8.6267f},   // Portimao
-            {149, 21.6319f, 39.1044f},  // Jeddah
-            {150, 25.49f, 51.4542f},    // Lusail
-            {151, 25.9581f, -80.2389f}, // Miami
-            {152, 36.1147f, -115.173f}, // Las Vegas
-            {153, 40.4653f, -3.6153f},  // Madrid
+            {2, "silverstone", "SILVERSTONE", 52.0786f, -1.0169f, "5.891", 52, "1:27.097", "VERSTAPPEN", 2020},
+            {4, "hungaroring", "HUNGARORING", 47.5789f, 19.2486f, "4.381", 70, "1:16.627", "HAMILTON", 2020},
+            {7, "spa", "SPA", 50.4372f, 5.9714f, "7.004", 44, "1:44.701", "PEREZ", 2024},
+            {9, "americas", "AUSTIN", 30.1328f, -97.6411f, "5.513", 56, "1:36.169", "LECLERC", 2019},
+            {10, "albert_park", "ALBERT PARK", -37.8497f, 144.968f, "5.278", 58, "1:19.813", "LECLERC", 2024},
+            {12, "sepang", "SEPANG", 2.7608f, 101.738f, "5.543", 56, "1:34.080", "VETTEL", 2017},
+            {14, "interlagos", "INTERLAGOS", -23.7036f, -46.6997f, "4.309", 71, "1:10.540", "BOTTAS", 2018},
+            {15, "catalunya", "CATALUNYA", 41.57f, 2.2611f, "4.657", 66, "1:15.743", "PIASTRI", 2025},
+            {19, "red_bull_ring", "RED BULL RING", 47.2197f, 14.7647f, "4.326", 71, "1:07.924", "PIASTRI", 2025},
+            {22, "monaco", "MONACO", 43.7347f, 7.4206f, "3.337", 78, "1:12.909", "HAMILTON", 2021},
+            {23, "villeneuve", "MONTREAL", 45.5f, -73.5228f, "4.361", 70, "1:13.078", "BOTTAS", 2019},
+            {39, "monza", "MONZA", 45.6156f, 9.2811f, "5.793", 53, "1:20.901", "NORRIS", 2025},
+            {46, "suzuka", "SUZUKA", 34.8431f, 136.541f, "5.807", 53, "1:30.965", "ANTONELLI", 2025},
+            {49, "shanghai", "SHANGHAI", 31.3389f, 121.22f, "5.451", 56, "1:32.238", "SCHUMACHER", 2004},
+            {55, "zandvoort", "ZANDVOORT", 52.3888f, 4.5409f, "4.259", 72, "1:11.097", "HAMILTON", 2021},
+            {59, "istanbul", "ISTANBUL", 40.9517f, 29.405f, "5.338", 58, "1:24.770", "MONTOYA", 2005},
+            {61, "marina_bay", "MARINA BAY", 1.2914f, 103.864f, "4.927", 62, "1:33.808", "HAMILTON", 2025},
+            {63, "bahrain", "SAKHIR", 26.0325f, 50.5106f, "5.412", 57, "1:31.447", "DE LA ROSA", 2005},
+            {65, "rodriguez", "MEXICO CITY", 19.4042f, -99.0907f, "4.304", 71, "1:17.774", "BOTTAS", 2021},
+            {70, "yas_marina", "YAS MARINA", 24.4672f, 54.6031f, "5.281", 58, "1:25.637", "MAGNUSSEN", 2024},
+            {144, "baku", "BAKU", 40.3725f, 49.8533f, "6.003", 51, "1:43.009", "LECLERC", 2019},
+            {147, "portimao", "PORTIMAO", 37.227f, -8.6267f, "4.653", 66, "1:18.750", "HAMILTON", 2020},
+            {149, "jeddah", "JEDDAH", 21.6319f, 39.1044f, "6.174", 50, "1:30.734", "HAMILTON", 2021},
+            {150, "losail", "LUSAIL", 25.49f, 51.4542f, "5.419", 57, "1:22.384", "NORRIS", 2024},
+            {151, "miami", "MIAMI", 25.9581f, -80.2389f, "5.412", 57, "1:29.708", "VERSTAPPEN", 2023},
+            {152, "vegas", "LAS VEGAS", 36.1147f, -115.173f, "6.201", 50, "1:33.365", "VERSTAPPEN", 2025},
+            {153, "madring", "MADRING", 40.4653f, -3.6153f, "5.414", 57, "1:35.587", "RUSSELL", 2026},
         };
 
         template <size_t Count>

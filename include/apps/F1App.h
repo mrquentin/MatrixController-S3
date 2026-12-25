@@ -14,7 +14,7 @@
 /// Live F1 timing from a MultiViewer instance on the local network, read through its GraphQL API: the order
 /// with gaps and tyres in races and sprints, best laps and the time left in practice and qualifying, flags,
 /// pit lane closures, overtakes and battles. Between sessions, or without MultiViewer, it counts down to the
-/// next session and shows the standings and the last result.
+/// next session and shows its track, the standings and the last result.
 class F1App final : public App {
 public:
     F1App();
@@ -63,6 +63,7 @@ private:
     std::string _screenSeconds = "10";
     bool _alerts = true;
     bool _showCountdown = true;
+    bool _showTrack = true;
     bool _showDrivers = true;
     bool _showTeams = true;
     bool _showResult = true;

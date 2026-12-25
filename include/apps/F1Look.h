@@ -33,8 +33,16 @@ namespace F1 {
 
     struct Circuit {
         int key;            // F1's circuit key, also used by OpenF1
+        const char* id;     // Jolpica's circuitId
+        const char* name;   // at most 14 characters
         float latitude;
         float longitude;
+        // As formula1.com gives them. The record is the fastest lap of a race on the current layout
+        const char* length; // in km
+        int laps;
+        const char* record;
+        const char* recordBy;
+        int recordYear;
     };
     /// nullptr for a circuit that isn't known.
     const Circuit* findCircuit(int key);
