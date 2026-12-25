@@ -48,11 +48,11 @@ if installed() != pin:
 
 out = Path("ui/simulator/generated/matrix.mjs")
 out.parent.mkdir(parents=True, exist_ok=True)
-apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing"
-display = "IDisplay Font5x7 Text ScrollingText Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
+apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing F1Events F1Look F1Screens F1Season F1SeasonFeed"
+display = "IDisplay Font5x7 Font4x5 Text ScrollingText Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
 system = "Config RestartPolicy SystemManager SystemSettings net/WifiSetup net/WifiStore sensors/AutoOrientation"
 sources = [
-    "simulator/main.cpp", "simulator/F1Sessions.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp",
+    "simulator/main.cpp", "simulator/F1Sessions.cpp", "simulator/F1SeasonData.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp",
     "simulator/storage.cpp", "simulator/boot.cpp",
     *(path.as_posix() for path in Path("simulator/esp_qrcode").glob("*.c")),
     *(f"src/apps/{name}.cpp" for name in apps.split()),

@@ -20,7 +20,7 @@ namespace {
 bool networkAnswers(const Service service, const String& url, const uint32_t timeoutMs, int& status) {
     // Decided when the request is sent, whatever is chosen while it is on its way
     const bool geocoding = url.find("geocoding-api.") != String::npos;
-    const Reply reply = service == Service::Weather ? weatherReply : raceReply;
+    const Reply reply = service == Service::Weather ? weatherReply : service == Service::Race ? raceReply : Reply::Ok;
     const bool late = reply == Reply::Timeout || latency > timeoutMs;
     vTaskDelay(late ? timeoutMs : latency);
 

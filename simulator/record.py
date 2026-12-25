@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 TOPICS = "SessionInfo SessionStatus TrackStatus LapCount ExtrapolatedClock"
-TOP_DRIVERS = " TimingData DriverList"
+DRIVERS = " TimingData DriverList TimingAppData"
 MESSAGES = " RaceControlMessages"
 QUERY = "{ f1LiveTimingState { ", " } f1LiveTimingClock { paused trackTime systemTime } }"
 
@@ -26,19 +26,19 @@ MAX_LINE_SIZE = 8 * 1024 * 1024
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def shows_top_drivers(reply):
-    """Whether the firmware asks for TimingData after this reply. It is too large to always record."""
+def shows_drivers(reply):
+    """Whether the firmware asks for the drivers after this reply. They are too large to always record."""
     info = reply
     for key in ("data", "f1LiveTimingState", "SessionInfo"):
         info = info.get(key) if isinstance(info, dict) else None
     if not isinstance(info, dict):
         return False
     kind, name = (info[key] if isinstance(info.get(key), str) else "" for key in ("Type", "Name"))
-    return "Practice" in kind or "Qualifying" in kind or "Qualifying" in name or "Shootout" in name
+    return any(part in kind for part in ("Practice", "Qualifying", "Race")) or "Qualifying" in name or "Shootout" in name
 
 
-def fetch(url, top_drivers):
-    query = QUERY[0] + TOPICS + (TOP_DRIVERS if top_drivers else "") + MESSAGES + QUERY[1]
+def fetch(url, drivers):
+    query = QUERY[0] + TOPICS + (DRIVERS if drivers else "") + MESSAGES + QUERY[1]
     request = urllib.request.Request(url, json.dumps({"query": query}).encode(), {"Content-Type": "application/json"})
     with opener.open(request, timeout=3) as answer:
         reply = json.load(answer)
@@ -49,7 +49,7 @@ def fetch(url, top_drivers):
 
 def record(url, output):
     last = None
-    top_drivers = False
+    drivers = False
     count = 0
     size = 0
     # This PC's clock is only read once: it may go back when it is corrected, which the simulator refuses
@@ -58,7 +58,7 @@ def record(url, output):
     while True:
         started = time.monotonic()
         try:
-            reply = fetch(url, top_drivers)
+            reply = fetch(url, drivers)
             now = first_ms + round((time.monotonic() - first) * 1000)
             # Python also reads and writes NaN and infinity, which aren't JSON
             response = json.dumps(reply, separators=(",", ":"), allow_nan=False)
@@ -68,7 +68,7 @@ def record(url, output):
         except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
             print(f"\nNo usable reply from {url}: {error}")
         else:
-            top_drivers = shows_top_drivers(reply)
+            drivers = shows_drivers(reply)
             if response != last:
                 size += len(line)
                 if size > MAX_SIZE:

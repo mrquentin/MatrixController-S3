@@ -1,7 +1,8 @@
 // Saves pictures of the simulated panel as PNG files, without a browser. Time is simulated, so the same
 // command gives the same files every time, and a long wait takes a moment. See "Pictures from the command
 // line" in README.md, or run it with --help. Build first: python simulator/build.py
-import {mkdirSync, readdirSync, statSync, writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {mkdirSync, openAsBlob, readdirSync, statSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
 import {parseArgs} from 'node:util'
 import {crc32, deflateSync} from 'node:zlib'
@@ -37,6 +38,9 @@ const HELP = `Usage: node simulator/shot.mjs [options]
   --state NAME        F1: ${STATES.join(', ')} (default running)
   --flag NAME         F1: ${names(FLAGS)}
   --pit-closed        F1: the pit lane is closed
+  --recording FILE    F1: plays a recording instead of a sample session, see "F1 recordings" in README.md
+  --internet          F1: the real standings, results, coming sessions and weather, as of --time (or "now"). The
+                      one option whose pictures differ from day to day
   --reply NAME        what the app's server answers: ${REPLIES.join(', ')}
   --latency MS        how long each answer takes
   --boot              the startup screens, then the app
@@ -93,7 +97,7 @@ try {
         app: {...text, default: 'clock'}, set: {...text, multiple: true, default: []}, at: {...text, default: '1000'},
         time: {...text, default: '2026-06-01T14:42:00Z'}, tz: {...text, default: 'America/Toronto'}, weather: text, temperature: text, session: text, state: text, flag: text,
         'pit-closed': yes, reply: text, latency: text, boot: yes, network: text, phone: yes,
-        change: {...text, multiple: true, default: []}, describe: yes, out: text, name: text, help: yes,
+        change: {...text, multiple: true, default: []}, describe: yes, recording: text, internet: yes, out: text, name: text, help: yes,
     }}).values
 } catch (error) {
     fail(`${error.message}\n\n${HELP}`)
@@ -137,7 +141,7 @@ try {
 }
 process.env.TZ = options.tz // for the clock, which shows local time
 if (/[\\/:]/.test(options.name ?? '')) fail(`--name ${options.name}: only a file name, use --out for the folder`)
-const start = Date.parse(options.time)
+const start = options.time === 'now' ? Date.now() : Date.parse(options.time)
 if (Number.isNaN(start)) fail(`--time ${options.time} isn't a date and time`)
 /** Reads a condition, and refuses one that would do nothing. */
 function readCondition(name, text) {
@@ -171,6 +175,20 @@ if (built) {
 const {default: createMatrix} = await import('../ui/simulator/generated/matrix.mjs')
     .catch(error => fail(`Build the simulator first: python simulator/build.py\n${error.message}`))
 const matrix = await createMatrix()
+
+if (options.internet) {
+    // The firmware's request is a plain call that needs its answer before it returns, so ask in another process
+    const ask = `const answer = await fetch(process.argv[1], {signal: AbortSignal.timeout(20000),
+            headers: {'User-Agent': 'ESP32HTTPClient'}}) // like the board: Jolpica refuses Node.js
+        console.log(JSON.stringify({status: answer.status, body: await answer.text()}))`
+    matrix.seasonReply = url => {
+        try {
+            return execFileSync(process.execPath, ['--input-type=module', '-e', ask, url], {encoding: 'utf8', maxBuffer: 1 << 26})
+        } catch {
+            return '{"status": -1}'
+        }
+    }
+}
 
 function request(action, body = {}) {
     const answer = matrix.ccall('requestApps', 'string', ['string', 'string'], [action, JSON.stringify(body)])
@@ -251,6 +269,16 @@ for (const text of options.set) {
 }
 drawApp(0) // sets the simulated clock, which a session starts at
 matrix._selectF1Session(conditions.session, conditions.state)
+if (options.recording) {
+    if (options.app !== 'f1') fail('--recording only does something with --app f1')
+    const {player, readRecording} = await import('../ui/simulator/recording.ts')
+    try {
+        matrix.recordedReply = player(await readRecording(await openAsBlob(options.recording)), () => {})
+    } catch (error) {
+        fail(`${options.recording}: ${error.message}`)
+    }
+    matrix._playF1Recording()
+}
 const {config: used} = request('configure', {id: options.app, config})
 for (const [key, value] of Object.entries(config)) {
     if (used[key] !== value) fail(`The firmware doesn't accept --set ${key}=${value}, it used ${JSON.stringify(used[key])}`)

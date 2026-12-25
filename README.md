@@ -117,6 +117,13 @@ is made up, not real timing data. To record your own session, name the PC that r
 python simulator/record.py 192.168.1.20 session.jsonl    # until Ctrl+C
 ```
 
+Or make one of a past race, with data from [OpenF1](https://openf1.org) (free, no account):
+
+```sh
+python simulator/openf1.py 11436 race.jsonl    # the number is OpenF1's session_key
+node simulator/shot.mjs --app f1 --recording race.jsonl --at 600000,1500000
+```
+
 A recording is a text file with one JSON object per line (up to 512 MB, where the recorder stops, and 8 MB per
 line). A last line that was cut off is ignored:
 
@@ -171,6 +178,17 @@ python simulator/smoke.py
 `python simulator/test_record.py` tests the recorder against a fake MultiViewer on this computer.
 
 CI runs all of this. When a test fails, its `simulator-frames` artifact has the redrawn frames.
+
+## F1 app
+
+During a session the panel shows live timing from [MultiViewer](https://multiviewer.app) on a PC in the same network:
+the order with gaps, places gained and tyres in a race, best laps in practice and qualifying, flags, and full-screen
+overtakes and battles in the top 10. The timing follows MultiViewer's video, so it doesn't give anything away.
+
+Between sessions, or without MultiViewer, it rotates through a countdown with the weather at the track, the
+standings and the last result. Those come from [OpenF1](https://openf1.org), [Jolpica](https://github.com/jolpica/jolpica-f1)
+and [Open-Meteo](https://open-meteo.com), which need no account. Team colours and names, driver
+countries and circuit positions are in `src/apps/F1Look.cpp`: check them when a new season starts.
 
 ## Building and flashing
 

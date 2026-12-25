@@ -1,7 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
-enum class Service { Weather, Race };
+/// Season is what the F1 app gets from the internet instead of MultiViewer. It has no faults of its own, only the delay.
+enum class Service { Weather, Race, Season };
 
 /// What goes wrong when the firmware saves a file.
 enum class StorageFault : uint8_t { None, OpenFails, Full };

@@ -7,7 +7,7 @@ import {player, readRecording} from './recording'
 const SESSIONS = {race: 0, sprint: 1, practice: 2, q1: 3, q2: 4, q3: 5, sq1: 6, sq2: 7, sq3: 8, testing: 9}
 const RUNNING = 1
 const STATES = {beforeStart: 0, running: RUNNING, suspended: 2, playerPaused: 3, finished: 4, closed: 5, none: 6}
-const LABEL_END = 15 // practice and qualifying have the session label and clock above this row
+const LABEL_END = 8 // practice and qualifying have the session label and clock above this row
 
 const SAMPLE = new URL('../../simulator/recordings/synthetic-qualifying.jsonl', import.meta.url)
 
@@ -71,12 +71,14 @@ describe('sample sessions', () => {
     })
 
     it('answers only what the query asks for', async () => {
-        const panel = await startF1()
         // The firmware asks for the drivers once it knows that the session shows them
-        panel.select(SESSIONS.practice)
-        const first = panel.run(0)
-        const second = panel.run(1000)
-        expect(picture(rows(first, 20, 60))).not.toBe(picture(rows(second, 20, 60)))
+        const {matrix, frame} = await start('f1')
+        matrix._setFaults(100, 0, 0, 0)
+        const table = (ms: number) => picture(rows(frame({ms, epoch: EPOCH + ms}), 16, BAND_TOP))
+        table(0)
+        const first = table(100)
+        expect(table(190)).toBe(first)
+        expect(table(200)).not.toBe(first)
     })
 
     it.each(['paused', 'trackTime', 'systemTime'])('leaves out %s when the query does not ask for it', async field => {
@@ -108,6 +110,122 @@ describe('sample sessions', () => {
         const expected = await shown(without)
         expect(await shown(all)).not.toBe(expected)
         expect(await shown(all, field)).toBe(expected)
+    })
+})
+
+describe('race', () => {
+    // See PassMs and CatchUpMs in simulator/F1Sessions.cpp
+    it('shows the order, an overtake and a battle', async () => {
+        const panel = await startF1()
+        await expect(picture(panel.run(40_000))).toMatchFileSnapshot('frames/f1-race.txt')
+        // The pass at 50 s counts once it has lasted 4 seconds
+        const before = picture(panel.run(13_500))
+        const overtake = picture(panel.run(1000))
+        expect(overtake).not.toBe(before)
+        await expect(overtake).toMatchFileSnapshot('frames/f1-overtake.txt')
+        expect(picture(panel.run(4000))).toBe(overtake)
+        const after = picture(rows(panel.run(1500), 0, BAND_TOP))
+        expect(after).not.toBe(picture(rows(new Uint8Array(WIDTH * HEIGHT * 3), 0, BAND_TOP)))
+
+        await expect(picture(panel.run(31_000))).toMatchFileSnapshot('frames/f1-battle.txt')
+        await expect(picture(panel.run(5000))).toMatchFileSnapshot('frames/f1-battle-strip.txt')
+    })
+
+    it('leaves overtakes and battles out when they are off', async () => {
+        const {matrix, frame, request} = await start('f1')
+        request('configure', {id: 'f1', config: {alerts: false}})
+        let header = ''
+        for (let ms = 0; ms < 120_000; ms += 500) {
+            const lap = 1 + Math.floor((ms - 500) / 15_000)
+            const now = picture(rows(frame({ms, epoch: EPOCH + ms}), 0, 8)) + lap
+            // The header only changes with the lap: nothing else ever takes the screen
+            if (ms % 15_000 > 1000 && header) expect(now).toBe(header)
+            header = now
+        }
+        expect(matrix).toBeTruthy()
+    })
+
+    it('announces the winner, then shows the final order', async () => {
+        const panel = await startF1()
+        panel.run(20_000)
+        panel.select(SESSIONS.race, STATES.finished)
+        const winner = picture(panel.run(1000))
+        await expect(winner).toMatchFileSnapshot('frames/f1-finish.txt')
+        expect(picture(panel.run(8000))).toBe(winner)
+        await expect(picture(panel.run(3000))).toMatchFileSnapshot('frames/f1-final.txt')
+    })
+
+    it('turns the pages of a longer order', async () => {
+        const {frame, request} = await start('f1')
+        request('configure', {id: 'f1', config: {places: '10', screenSeconds: '15'}})
+        const order = (ms: number) => picture(rows(frame({ms, epoch: EPOCH}), 22, BAND_TOP))
+        order(0)
+        const first = order(100)
+        expect(order(14_900)).toBe(first)
+        const second = order(15_000)
+        expect(second).not.toBe(first)
+        // The 11th isn't among the places asked for
+        expect(order(29_900).split('\n').length).toBe(second.split('\n').length)
+        expect(rows(frame({ms: 30_000, epoch: EPOCH}), 22, 29)).toEqual(rows(frame({ms: 30_100, epoch: EPOCH}), 22, 29))
+    })
+})
+
+describe('between sessions', () => {
+    const SCREENS = ['countdown', 'drivers', 'teams', 'result']
+
+    it('shows each screen in turn', async () => {
+        const panel = await startF1()
+        panel.select(SESSIONS.race, STATES.none)
+        panel.run(1000)
+        for (const screen of SCREENS) {
+            await expect(picture(panel.run(4000))).toMatchFileSnapshot(`frames/f1-between-${screen}.txt`)
+            panel.run(6000)
+        }
+    })
+
+    it.each(SCREENS)('leaves out %s when it is off', async screen => {
+        const shown = async (config: object) => {
+            const {matrix, frame, request} = await start('f1')
+            request('configure', {id: 'f1', config})
+            matrix._selectF1Session(0, STATES.none)
+            const pictures = new Set<string>()
+            // The clock stands still, so that every picture is another screen
+            for (let ms = 0; ms < 80_000; ms += 5000) pictures.add(picture(frame({ms, epoch: EPOCH})))
+            return pictures
+        }
+        const all = await shown({})
+        const without = await shown({[screen]: false})
+        expect(all.size).toBe(4)
+        expect(without.size).toBe(3)
+        for (const each of without) expect(all).toContain(each)
+    })
+
+    it('goes live by itself, and comes back ten minutes after the end', async () => {
+        const live = picture(rows((await startF1()).run(0), 0, 9))
+        const panel = await startF1()
+        panel.select(SESSIONS.race, STATES.none)
+        const countdown = picture(rows(panel.run(2000), 0, 9))
+        panel.select(SESSIONS.race)
+        expect(picture(rows(panel.run(1000), 0, 9))).toBe(live)
+        panel.select(SESSIONS.race, STATES.finished)
+        const final = picture(rows(panel.run(15_000), 0, 9))
+        expect(picture(rows(panel.run(580_000), 0, 9))).toBe(final)
+        expect(picture(rows(panel.run(8000), 0, 9))).toBe(countdown)
+    })
+
+    it('counts down to the start, then says that it is on', async () => {
+        const {matrix, frame} = await start('f1', {f1: {host: 'simulator', drivers: false, teams: false, result: false}})
+        matrix._selectF1Session(0, STATES.none)
+        // The sample weekend starts four days later at 17:30 UTC
+        const first = Date.UTC(2026, 5, 5, 17, 30)
+        frame()
+        const at = (epoch: number) => picture(frame({ms: 1000, epoch}))
+        expect(at(first - 1000)).not.toBe(at(first - 2000))
+        const on = at(first)
+        await expect(on).toMatchFileSnapshot('frames/f1-between-on-track.txt')
+        expect(at(first + 3_599_000)).toBe(on)
+        // Then the next one
+        expect(at(first + 3_600_000)).not.toBe(on)
     })
 })
 
@@ -196,6 +314,7 @@ describe('session clock', () => {
 describe('playback', () => {
     it('follows the recorded flags', async () => {
         const race = await startF1()
+        race.select(SESSIONS.q1) // like the recording: in a race the flags come with the lap
         race.run(1000)
         const yellow = race.run(1000, {flag: FLAGS.yellow})
         const yellowBand = band(race.run(5000, {flag: FLAGS.yellow}))

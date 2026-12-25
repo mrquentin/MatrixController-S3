@@ -36,14 +36,28 @@ namespace {
         {"Practice", "Day 1", 0, 0, 240},  // testing
     };
 
-    // Made-up drivers and times: position, code, team colour, best lap in each qualifying part
-    struct Car { const char* number; int position; const char* code; const char* colour; const char* laps[3]; };
-    constexpr Car cars[] = {
-        {"101", 2, "BRV", "00A0DE", {"1:13.402", "1:12.913", "1:12.377"}},
-        {"102", 1, "ALF", "F58020", {"1:13.127", "1:12.688", "1:12.105"}},
-        {"103", 4, "DEL", "229971", {"1:14.006", "1:13.350", ""}},
-        {"104", 3, "CHA", "E8002D", {"1:13.815", "1:13.054", ""}},
+    // Made-up drivers and times: position, code, team colour, best lap in each qualifying part. Then for races
+    // the place on the grid, the gap to the car ahead, the tyre and the lap it was fitted on
+    struct Car {
+        const char* number; int position; const char* code; const char* name; const char* country; const char* colour;
+        const char* laps[3]; const char* grid; int gapMs; const char* tyre; int tyreSince;
     };
+    constexpr Car cars[] = {
+        {"101", 2, "BRV", "Bravo", "NED", "00A0DE", {"1:13.402", "1:12.913", "1:12.377"}, "1", 2155, "MEDIUM", 0},
+        {"102", 1, "ALF", "Alfa", "ITA", "F58020", {"1:13.127", "1:12.688", "1:12.105"}, "5", 0, "SOFT", 0},
+        {"103", 4, "DEL", "Delta", "MON", "229971", {"1:14.006", "1:13.350", ""}, "3", 2435, "HARD", 0},
+        {"104", 3, "CHA", "Charlie", "GBR", "E8002D", {"1:13.815", "1:13.054", ""}, "2", 1247, "SOFT", 0},
+        {"105", 5, "ECH", "Echo", "ESP", "27F4D2", {"1:14.251", "1:13.610", ""}, "8", 15423, "MEDIUM", -4},
+        {"106", 6, "FOX", "Foxtrot", "FRA", "00A1E8", {"1:14.377", "", ""}, "4", 3010, "INTERMEDIATE", 0},
+        {"107", 7, "GOL", "Golf", "BRA", "F50537", {"1:14.590", "", ""}, "11", 4120, "WET", 0},
+        {"108", 8, "HOT", "Hotel", "CAN", "DEE1E2", {"1:14.733", "", ""}, "7", 1980, "MEDIUM", 0},
+        {"109", 9, "IND", "India", "AUS", "6692FF", {"1:15.002", "", ""}, "", 2204, "HARD", 0},
+        {"110", 10, "JUL", "Juliett", "JPN", "3671FF", {"1:15.118", "", ""}, "10", -1, "HARD", 0},
+        {"111", 11, "LIM", "Lima", "", "AAAAAD", {"", "", ""}, "9", -1, "UNKNOWN", 0},
+    };
+    // What happens in a race, in ms of running: 2 passes 1, then 4 catches up with 3 and stays there
+    constexpr uint32_t PassMs = 50000;
+    constexpr uint32_t CatchUpMs = 60000;
 
     const Session* session = &sessions[0];
     State state = State::Running;
@@ -91,6 +105,50 @@ namespace {
         }
     }
 
+    std::string seconds(const int ms) {
+        char text[16];
+        snprintf(text, sizeof(text), "+%d.%03d", ms / 1000, ms % 1000);
+        return text;
+    }
+
+    /// The order, gaps, pits and tyres of a race.
+    void writeRace(JsonObject timing, const int lap) {
+        const bool passed = runningMs() >= PassMs || state == State::Finished || state == State::Closed;
+        int position = 0, toLeader = 0;
+        // Once in the order of the table above, by position
+        while (++position <= static_cast<int>(std::size(cars))) {
+            const int place = passed && position <= 2 ? 3 - position : position;
+            const Car& car = *std::find_if(std::begin(cars), std::end(cars), [&](const Car& c) { return c.position == place; });
+            const int gap = position == 2 ? 2155 : position == 4 && runningMs() >= CatchUpMs ? 337 : car.gapMs;
+            auto line = timing["TimingData"]["Lines"][car.number].to<JsonObject>();
+            line["Position"] = std::to_string(position);
+            const bool retired = position == static_cast<int>(std::size(cars));
+            line["Retired"] = retired;
+            line["InPit"] = position == 7 && lap % 4 == 3;
+            line["PitOut"] = false;
+            line["NumberOfPitStops"] = car.tyreSince < 0 ? 1 : 0;
+            if (position == 1) {
+                line["GapToLeader"] = "LAP " + std::to_string(lap);
+                line["IntervalToPositionAhead"]["Value"] = "LAP " + std::to_string(lap);
+            } else if (gap < 0) {
+                line["GapToLeader"] = "1L";
+                line["IntervalToPositionAhead"]["Value"] = "1L";
+            } else {
+                toLeader += gap;
+                line["GapToLeader"] = seconds(toLeader);
+                line["IntervalToPositionAhead"]["Value"] = seconds(gap);
+            }
+        }
+        for (const Car& car : cars) {
+            auto app = timing["TimingAppData"]["Lines"][car.number].to<JsonObject>();
+            app["GridPos"] = car.grid;
+            if (car.tyreSince < 0) app["Stints"].add<JsonObject>()["Compound"] = "SOFT";
+            auto stint = app["Stints"].add<JsonObject>();
+            stint["Compound"] = car.tyre;
+            stint["TotalLaps"] = lap - 1 - car.tyreSince;
+        }
+    }
+
     void writeSample(JsonObject data, const int flag, const bool pitClosed) {
         if (state == State::NoSession) {
             data["f1LiveTimingState"] = nullptr;
@@ -104,10 +162,20 @@ namespace {
         timing["TrackStatus"]["Status"] = flag;
         if (pitClosed) timing["RaceControlMessages"]["Messages"][0]["Message"] = "PIT LANE CLOSED";
 
+        for (const Car& car : cars) {
+            timing["DriverList"][car.number]["Tla"] = car.code;
+            timing["DriverList"][car.number]["LastName"] = car.name;
+            timing["DriverList"][car.number]["CountryCode"] = car.country;
+            timing["DriverList"][car.number]["TeamColour"] = car.colour;
+        }
+        timing["SessionInfo"]["Meeting"]["Country"]["Code"] = "CAN";
         if (session->laps) {
             const bool over = state == State::Finished || state == State::Closed;
-            timing["LapCount"]["CurrentLap"] = over ? session->laps : 1 + runningMs() / 15000 % session->laps;
+            const int lap = over ? session->laps : static_cast<int>(1 + runningMs() / 15000 % session->laps);
+            timing["LapCount"]["CurrentLap"] = lap;
             timing["LapCount"]["TotalLaps"] = session->laps;
+            writeRace(timing, lap);
+            return;
         }
         if (session->minutes) {
             const bool paused = state == State::PlayerPaused;
@@ -127,8 +195,7 @@ namespace {
             line["Position"] = car.position;
             line["BestLapTime"]["Value"] = car.laps[0];
             for (int part = 0; part < session->part; ++part) line["BestLapTimes"][part]["Value"] = car.laps[part];
-            timing["DriverList"][car.number]["Tla"] = car.code;
-            timing["DriverList"][car.number]["TeamColour"] = car.colour;
+            timing["TimingAppData"]["Lines"][car.number]["Stints"][0]["Compound"] = car.tyre;
         }
     }
 

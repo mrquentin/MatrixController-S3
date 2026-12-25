@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include "apps/F1Look.h"
 
 namespace F1 {
     namespace {
@@ -48,15 +49,29 @@ namespace F1 {
         }
     }
 
-    namespace {
-        bool isQualifying(const SessionKind kind) {
-            return kind == SessionKind::Qualifying || kind == SessionKind::SprintQualifying;
-        }
+    bool isRace(const SessionKind kind) { return kind == SessionKind::Race || kind == SessionKind::Sprint; }
 
-        /// Sessions that show the top drivers, which needs TimingData and DriverList
-        bool showsTopDrivers(const SessionKind kind) {
-            return kind == SessionKind::Practice || isQualifying(kind);
-        }
+    bool isQualifying(const SessionKind kind) {
+        return kind == SessionKind::Qualifying || kind == SessionKind::SprintQualifying;
+    }
+
+    bool isOver(const LiveState& state) { return currentFlag(state) == Flag::Chequered; }
+
+    bool isBeforeStart(const LiveState& state) { return state.sessionStatus == "Inactive"; }
+
+    int32_t gapMs(const std::string& gap) {
+        const char* p = gap.c_str();
+        if (*p == '+') ++p;
+        int64_t ms;
+        if (parseDuration(p, ms)) return static_cast<int32_t>(ms);
+
+        if (!isdigit(static_cast<unsigned char>(*p))) return -1;
+        int32_t seconds = 0;
+        while (isdigit(static_cast<unsigned char>(*p)) && seconds < 100000) seconds = seconds * 10 + (*p++ - '0');
+        if (*p != '.') return -1;
+        ++p;
+        const auto millis = static_cast<int32_t>(readMillis(p));
+        return *p == '\0' ? seconds * 1000 + millis : -1;
     }
 
     SessionKind sessionKind(const char* type, const char* name) {
@@ -120,8 +135,9 @@ namespace F1 {
     std::string buildQuery(const LiveState* last) {
         std::string topics = "SessionInfo SessionStatus TrackStatus LapCount ExtrapolatedClock";
         if (last) {
-            // SessionPart (qualifying) and Lines are in TimingData, the driver codes in DriverList
-            if (showsTopDrivers(last->kind)) topics += " TimingData DriverList";
+            // SessionPart (qualifying) and Lines are in TimingData, the driver names in DriverList, the tyres
+            // and the grid in TimingAppData
+            if (last->kind != SessionKind::Unknown) topics += " TimingData DriverList TimingAppData";
         }
         // Grows to hundreds of messages over a race, but it is the only source for double yellows
         // and pit lane closures; the response filter keeps only a few short fields of each
@@ -132,6 +148,7 @@ namespace F1 {
     void buildResponseFilter(JsonDocument& filter) {
         JsonObject timing = filter["data"]["f1LiveTimingState"].to<JsonObject>();
         timing["SessionInfo"]["Meeting"]["Name"] = true;
+        timing["SessionInfo"]["Meeting"]["Country"]["Code"] = true;
         timing["SessionInfo"]["Type"] = true;
         timing["SessionInfo"]["Name"] = true;
         timing["SessionInfo"]["Number"] = true;
@@ -141,18 +158,82 @@ namespace F1 {
         timing["ExtrapolatedClock"] = true;
         timing["TimingData"]["SessionPart"] = true;
         // "*" matches every car number
-        timing["TimingData"]["Lines"]["*"]["Position"] = true;
-        timing["TimingData"]["Lines"]["*"]["BestLapTime"]["Value"] = true;
+        JsonObject line = timing["TimingData"]["Lines"]["*"].to<JsonObject>();
+        for (const char* field : {"Position", "GapToLeader", "InPit", "PitOut", "NumberOfPitStops", "Retired", "Stopped"}) {
+            line[field] = true;
+        }
+        line["IntervalToPositionAhead"]["Value"] = true;
+        line["BestLapTime"]["Value"] = true;
         // Qualifying: one best time per part, [0] applies to every element
-        timing["TimingData"]["Lines"]["*"]["BestLapTimes"][0]["Value"] = true;
-        timing["DriverList"]["*"]["Tla"] = true;
-        timing["DriverList"]["*"]["TeamColour"] = true;
+        line["BestLapTimes"][0]["Value"] = true;
+        for (const char* field : {"Tla", "LastName", "CountryCode", "TeamColour"}) timing["DriverList"]["*"][field] = true;
+        timing["TimingAppData"]["Lines"]["*"]["GridPos"] = true;
+        timing["TimingAppData"]["Lines"]["*"]["Stints"][0]["Compound"] = true;
+        timing["TimingAppData"]["Lines"]["*"]["Stints"][0]["TotalLaps"] = true;
         // Messages is an array; [0] applies to every element
         timing["RaceControlMessages"]["Messages"][0]["Flag"] = true;
         timing["RaceControlMessages"]["Messages"][0]["Scope"] = true;
         timing["RaceControlMessages"]["Messages"][0]["Sector"] = true;
         timing["RaceControlMessages"]["Messages"][0]["Message"] = true;
+        timing["RaceControlMessages"]["Messages"][0]["Lap"] = true;
         filter["data"]["f1LiveTimingClock"] = true;
+    }
+
+    namespace {
+        void readDrivers(const JsonObjectConst timing, LiveState& state) {
+            // All three topics are keyed by car number
+            const JsonObjectConst names = timing["DriverList"];
+            const JsonObjectConst tyres = timing["TimingAppData"]["Lines"];
+            bool filled[MaxDrivers] = {};
+            for (const JsonPairConst entry : timing["TimingData"]["Lines"].as<JsonObjectConst>()) {
+                const JsonObjectConst line = entry.value();
+                const auto position = readInt(line["Position"]);
+                if (position < 1 || position > MaxDrivers) continue;
+                if (state.drivers.size() < static_cast<size_t>(position)) state.drivers.resize(position);
+
+                Driver driver;
+                const char* number = entry.key().c_str();
+                driver.number = atoi(number);
+                const JsonObjectConst name = names[number];
+                driver.code = name["Tla"] | number;
+                driver.lastName = plainCapitals(name["LastName"] | driver.code.c_str());
+                driver.country = name["CountryCode"] | "";
+                if (driver.country.empty()) driver.country = countryOfDriver(driver.code);
+                if (const char* colour = name["TeamColour"]) driver.teamColor = strtoul(colour, nullptr, 16);
+
+                // In qualifying, the time that counts is the best one in the current part ("--" until set);
+                // BestLapTime is the best of the whole session
+                const JsonArrayConst partTimes = line["BestLapTimes"];
+                if (state.qualifyingPart > 0 && !partTimes.isNull()) {
+                    driver.bestLap = partTimes[state.qualifyingPart - 1]["Value"] | "";
+                } else {
+                    driver.bestLap = line["BestLapTime"]["Value"] | "";
+                }
+
+                driver.gapToLeader = line["GapToLeader"] | "";
+                driver.interval = line["IntervalToPositionAhead"]["Value"] | "";
+                driver.pitStops = static_cast<int>(readInt(line["NumberOfPitStops"]));
+                driver.inPit = line["InPit"] | false;
+                driver.pitOut = line["PitOut"] | false;
+                driver.retired = (line["Retired"] | false) || (line["Stopped"] | false);
+
+                driver.gridPosition = static_cast<int>(readInt(tyres[number]["GridPos"]));
+                const JsonArrayConst stints = tyres[number]["Stints"];
+                if (stints.size() > 0) {
+                    const JsonObjectConst stint = stints[stints.size() - 1];
+                    const char* compound = stint["Compound"] | "";
+                    // "UNKNOWN" until the team's choice is known
+                    if (*compound && strchr("SMHIW", *compound)) driver.tyre = *compound;
+                    driver.tyreLaps = static_cast<int>(readInt(stint["TotalLaps"]));
+                }
+
+                state.drivers[position - 1] = std::move(driver);
+                filled[position - 1] = true;
+            }
+            size_t known = 0;
+            while (known < state.drivers.size() && filled[known]) ++known;
+            state.drivers.resize(known);
+        }
     }
 
     bool parseLiveState(const JsonObjectConst data, const uint32_t fetchedAtMs, const int64_t hostNowMs,
@@ -164,6 +245,7 @@ namespace F1 {
         state = LiveState{};
         state.fetchedAtMs = fetchedAtMs;
         state.meeting = info["Meeting"]["Name"] | "";
+        state.country = info["Meeting"]["Country"]["Code"] | "";
         const char* type = info["Type"] | "";
         const char* name = info["Name"] | "";
         state.kind = sessionKind(type, name);
@@ -193,6 +275,9 @@ namespace F1 {
         uint8_t sectors[MaxSectors] = {};
         for (const JsonObjectConst message : timing["RaceControlMessages"]["Messages"].as<JsonArrayConst>()) {
             applyPitMessage(message["Message"] | "", state);
+            // The exit closes half an hour before a race, and nothing says that it opened again after the start
+            const auto lap = readInt(message["Lap"], -1);
+            if (isRace(state.kind) && !isBeforeStart(state) && (lap == 0 || lap == 1)) state.pitExitClosed = false;
 
             const char* flag = message["Flag"] | "";
             const char* scope = message["Scope"] | "";
@@ -209,28 +294,7 @@ namespace F1 {
         }
         for (const uint8_t sector : sectors) state.doubleYellow |= sector == DoubleYellowFlag;
 
-        // TimingData.Lines and DriverList are both keyed by car number
-        const JsonObjectConst drivers = timing["DriverList"];
-        bool filled[TopCount] = {};
-        for (const JsonPairConst line : timing["TimingData"]["Lines"].as<JsonObjectConst>()) {
-            const auto position = readInt(line.value()["Position"]);
-            if (position < 1 || position > TopCount) continue;
-
-            Driver& driver = state.top[position - 1];
-            const JsonObjectConst info = drivers[line.key().c_str()];
-            driver.code = info["Tla"] | line.key().c_str();
-            // In qualifying, the time that counts is the best one in the current part ("--" until set);
-            // BestLapTime is the best of the whole session
-            const JsonArrayConst partTimes = line.value()["BestLapTimes"];
-            if (state.qualifyingPart > 0 && !partTimes.isNull()) {
-                driver.bestLap = partTimes[state.qualifyingPart - 1]["Value"] | "";
-            } else {
-                driver.bestLap = line.value()["BestLapTime"]["Value"] | "";
-            }
-            if (const char* colour = info["TeamColour"]) driver.teamColor = strtoul(colour, nullptr, 16);
-            filled[position - 1] = true;
-        }
-        while (state.topCount < TopCount && filled[state.topCount]) ++state.topCount;
+        readDrivers(timing, state);
 
         const JsonObjectConst clock = timing["ExtrapolatedClock"];
         state.hasClock = parseDuration(clock["Remaining"] | "", state.remainingMs) &&
