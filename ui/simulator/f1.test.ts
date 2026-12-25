@@ -3,6 +3,9 @@ import {describe, expect, it} from 'vitest'
 import {BAND_TOP, EPOCH, FLAGS, HEIGHT, picture, rows, start, WIDTH} from './panel'
 import {player, readRecording} from './recording'
 
+// The countdown shows local time
+process.env.TZ = 'America/Toronto'
+
 // Same order as sessions and State in simulator/F1Sessions.cpp
 const SESSIONS = {race: 0, sprint: 1, practice: 2, q1: 3, q2: 4, q3: 5, sq1: 6, sq2: 7, sq3: 8, testing: 9}
 const RUNNING = 1
