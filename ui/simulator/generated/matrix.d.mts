@@ -16,4 +16,6 @@ export default function createMatrix(): Promise<{
     _selectF1Session(session: number, state: number): void
     _playF1Recording(): void
     recordedReply(epoch: number): string
+    /** Answers a request of the F1 app about the season as JSON, or gives "" for the sample answer. */
+    seasonReply?(url: string): string
 }>

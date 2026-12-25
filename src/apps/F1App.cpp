@@ -1,10 +1,10 @@
 #include "apps/F1App.h"
 
 #include <Arduino.h>
+#include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include "SystemClock.h"
-#include "display/Shapes.h"
+#include "apps/F1Screens.h"
 #include "display/Text.h"
 #include "net/HttpJson.h"
 
@@ -18,39 +18,21 @@ namespace {
     constexpr int32_t StaleAfterMs = 15000;
     constexpr uint32_t TaskStackSize = 8 * 1024;
 
-    // A new flag takes the whole screen this long, then moves to the bottom band
+    // A new flag takes the whole screen this long, then moves to the bottom strip
     constexpr uint32_t FlagFullScreenMs = 5000;
-    // The green flag's band then goes away after this long; other flags keep their band
+    constexpr uint32_t FinishFullScreenMs = 10000;
+    // The green flag's strip then goes away after this long; other flags keep theirs
     constexpr uint32_t GreenBandMs = 10000;
-    // With both a flag band and a pit lane closure, the band switches between them this often
+    // With both a flag and a pit lane closure, the strip switches between them this often
     constexpr uint32_t BandAlternateMs = 3000;
 
-    constexpr Color PitLightColor{230, 0, 0};
+    // Overtakes and battles take the whole screen this long
+    constexpr uint32_t EventMs = 5000;
+    // One that had to wait longer than this for its turn is old news
+    constexpr uint32_t EventExpiresMs = 12000;
 
-    constexpr int32_t BandHeight = 14;
-
-    struct FlagStyle {
-        const char* band;       // one line, for the bottom band
-        const char* lines[2];   // full screen: two lines at 2x, or one line at 3x if the second is empty
-        Color background;
-        Color foreground;
-    };
-
-    FlagStyle styleFor(const F1::Flag flag) {
-        switch (flag) {
-            case F1::Flag::Green: return {"GREEN FLAG", {"GREEN", "FLAG"}, Color{0, 120, 0}, Colors::White};
-            case F1::Flag::Yellow: return {"YELLOW FLAG", {"YELLOW", "FLAG"}, Color{255, 210, 0}, Colors::Black};
-            case F1::Flag::DoubleYellow:
-                return {"DOUBLE YELLOW", {"DOUBLE", "YELLOW"}, Color{255, 210, 0}, Colors::Black};
-            case F1::Flag::SafetyCar: return {"SAFETY CAR", {"SAFETY", "CAR"}, Color{255, 170, 0}, Colors::Black};
-            case F1::Flag::VirtualSafetyCar: return {"VSC", {"VSC", ""}, Color{255, 170, 0}, Colors::Black};
-            case F1::Flag::VscEnding: return {"VSC ENDING", {"VSC", "ENDING"}, Color{255, 210, 0}, Colors::Black};
-            case F1::Flag::Red: return {"RED FLAG", {"RED", "FLAG"}, Color{220, 0, 0}, Colors::White};
-            case F1::Flag::Chequered: return {"CHEQUERED FLAG", {"CHEQUERED", "FLAG"}, Colors::White, Colors::Black};
-            case F1::Flag::None: break;
-        }
-        return {"", {"", ""}, Colors::Black, Colors::Black};
-    }
+    // How long a finished session stays up before the screens between sessions take over
+    constexpr uint32_t FinalShownMs = 10 * 60 * 1000;
 
     void drawMessage(IDisplay& display, const std::string_view first, const std::string_view second,
                      const std::string_view third) {
@@ -68,68 +50,16 @@ namespace {
         return host;
     }
 
-    void drawCheckerboard(IDisplay& display, const int16_t top, const int16_t height, const int16_t square) {
-        const auto width = static_cast<int16_t>(display.width());
-        for (int16_t y = 0; y < height; y += square) {
-            for (int16_t x = 0; x < width; x += square) {
-                const bool white = ((x / square) + (y / square)) % 2 == 0;
-                display.fillRect(x, static_cast<int16_t>(top + y), square, square, white ? Colors::White : Colors::Black);
-            }
-        }
+    /// Whether a flag is announced full screen before moving to the strip.
+    bool hasFullScreen(const F1::Flag flag, const F1::LiveState& state) {
+        // The chequered flag is about the winner. In other sessions it only ends them, the strip is enough
+        if (flag == F1::Flag::Chequered) return F1::isRace(state.kind) && !state.drivers.empty();
+        return flag != F1::Flag::None;
     }
 
-    void drawFlagBand(IDisplay& display, const F1::Flag flag) {
-        const FlagStyle style = styleFor(flag);
-        const auto top = static_cast<int16_t>(display.height() - BandHeight);
-        const int32_t textY = top + (BandHeight - textHeight()) / 2;
-
-        if (flag == F1::Flag::Chequered) {
-            drawCheckerboard(display, top, BandHeight, 4);
-            const int32_t plateWidth = textWidth(style.band) + 6;
-            display.fillRect(static_cast<int16_t>((display.width() - plateWidth) / 2), static_cast<int16_t>(top + 2),
-                             static_cast<int16_t>(plateWidth), BandHeight - 4, Colors::Black);
-            drawTextCentered(display, textY, style.band, Colors::White);
-            return;
-        }
-
-        display.fillRect(0, top, static_cast<int16_t>(display.width()), BandHeight, style.background);
-        drawTextCentered(display, textY, style.band, style.foreground);
-    }
-
-    /// Black band with the red pit exit light on the left, so it can't be mistaken for a red flag.
-    void drawPitBand(IDisplay& display, const F1::PitLane pit) {
-        const char* text = pit == F1::PitLane::Closed        ? "PIT LANE CLOSED"
-                           : pit == F1::PitLane::EntryClosed ? "PIT ENTRY CLOSED"
-                                                             : "PIT EXIT CLOSED";
-        const auto top = static_cast<int16_t>(display.height() - BandHeight);
-        display.fillRect(0, top, static_cast<int16_t>(display.width()), BandHeight, Colors::Black);
-        display.fillRect(0, top, static_cast<int16_t>(display.width()), 1, PitLightColor);
-        const int32_t middle = top + 1 + (BandHeight - 1) / 2;
-        fillCircle(display, 7, middle, 3, PitLightColor);
-        drawTextCentered(display, middle - textHeight() / 2, text, Colors::White);
-    }
-
-    /// True for flags announced full screen before moving to the band.
-    bool hasFullScreen(const F1::Flag flag) {
-        // The chequered flag ends the session, the band is enough
-        return flag != F1::Flag::None && flag != F1::Flag::Chequered;
-    }
-
-    void drawFlagFullScreen(IDisplay& display, const F1::Flag flag) {
-        const FlagStyle style = styleFor(flag);
-        const auto height = static_cast<int32_t>(display.height());
-        display.fill(style.background);
-
-        if (style.lines[1][0] == '\0') {
-            drawTextCentered(display, (height - textHeight(Fonts::Font5x7, 3)) / 2, style.lines[0], style.foreground, Fonts::Font5x7, 3);
-            return;
-        }
-
-        const int32_t lineHeight = textHeight(Fonts::Font5x7, 2);
-        constexpr int32_t Gap = 5;
-        const int32_t top = (height - 2 * lineHeight - Gap) / 2;
-        drawTextCentered(display, top, style.lines[0], style.foreground, Fonts::Font5x7, 2);
-        drawTextCentered(display, top + lineHeight + Gap, style.lines[1], style.foreground, Fonts::Font5x7, 2);
+    int pagesFor(const size_t rows, const int32_t places) {
+        const int shown = std::min(static_cast<int>(rows), static_cast<int>(places));
+        return (shown + F1::RowsPerPage - 1) / F1::RowsPerPage;
     }
 }
 
@@ -144,6 +74,17 @@ void F1App::settings(AppSettings& settings) {
     const int32_t port = _port;
     settings.text("host", "MultiViewer address (IP of the PC)", _host, MaxHostLength, hostOf);
     settings.number("port", "MultiViewer port", _port, 1, 65535);
+    settings.select("places", "Places shown", _places,
+                    {{"5", "Top 5"}, {"10", "Top 10"}, {"15", "Top 15"}, {"20", "Top 20"}, {"all", "Everyone"}});
+    settings.select("gaps", "Gaps in a race", _gaps, {{"interval", "To the car ahead"}, {"leader", "To the leader"}});
+    settings.toggle("alerts", "Show overtakes and battles full screen", _alerts);
+    settings.select("screenSeconds", "Time per screen", _screenSeconds,
+                    {{"10", "10 seconds"}, {"15", "15 seconds"}, {"20", "20 seconds"}, {"30", "30 seconds"}});
+    settings.toggle("countdown", "Between sessions: countdown", _showCountdown);
+    settings.toggle("track", "Between sessions: next track", _showTrack);
+    settings.toggle("drivers", "Between sessions: driver standings", _showDrivers);
+    settings.toggle("teams", "Between sessions: team standings", _showTeams);
+    settings.toggle("result", "Between sessions: last race result", _showResult);
 
     if (_host == host && _port == port) return;
     startOver();
@@ -155,6 +96,9 @@ void F1App::startOver() {
     ++_generation;
     _answered = false;
     _flagKnown = false;
+    _watcher.reset();
+    _eventShown = false;
+    _betweenShown = false;
 }
 
 bool F1App::isStale(const uint32_t nowMs) const {
@@ -168,6 +112,8 @@ void F1App::activate() {
         std::lock_guard lock(_mutex);
         // A flag that changed while another app was shown isn't new anymore
         startOver();
+        _active = true;
+        _season.setEnabled(true);
         // After a short look at another app the last data is still good; anything else has to be
         // asked for again first
         if (!_host.empty() && (_status != Status::Live || isStale(millis()))) _status = Status::Connecting;
@@ -177,6 +123,9 @@ void F1App::activate() {
 
 void F1App::deactivate() {
     _task.setEnabled(false);
+    std::lock_guard lock(_mutex);
+    _active = false;
+    _season.setEnabled(false);
 }
 
 void F1App::poll() {
@@ -216,8 +165,11 @@ void F1App::poll() {
 
     _answered |= reached;
     if (live) {
-        _state = state;
+        _state = std::move(state);
         _status = Status::Live;
+        _watcher.update(_state, now);
+        // The first answer only tells which session it is: get the rest right away
+        if (F1::buildQuery(&_state) != query) _task.runNow();
     } else if (reached) {
         // MultiViewer answered, but no live timing session is open
         _status = Status::NoSession;
@@ -226,6 +178,8 @@ void F1App::poll() {
         _status = Status::Unreachable;
     }
     _task.setInterval(reached ? PollIntervalMs : RetryIntervalMs);
+    // Nothing of it is shown during a session, which leaves the memory and network to the timing
+    if (_active) _season.setEnabled(_status != Status::Live || F1::isOver(_state));
 }
 
 void F1App::render(IDisplay& display, const uint32_t nowMs) {
@@ -234,6 +188,17 @@ void F1App::render(IDisplay& display, const uint32_t nowMs) {
     // Checked here because a poll that hangs or can't run wouldn't notice
     if (_status == Status::Live && isStale(nowMs)) _status = Status::Unreachable;
     if (_status != Status::Live) _flagKnown = false;
+
+    const bool live = _status == Status::Live;
+    if (!live || !F1::isOver(_state)) _overKnown = false;
+    else if (!_overKnown) {
+        _overKnown = true;
+        _overSinceMs = nowMs;
+    }
+    // A finished session may stay open in MultiViewer for days
+    const bool between = !live || (_overKnown && nowMs - _overSinceMs >= FinalShownMs);
+    if (between && renderBetween(display, nowMs)) return;
+    _betweenShown = false;
 
     char address[80];
     snprintf(address, sizeof(address), "%s:%ld", _host.c_str(), static_cast<long>(_port));
@@ -257,6 +222,75 @@ void F1App::render(IDisplay& display, const uint32_t nowMs) {
     }
 }
 
+int32_t F1App::places() const {
+    return _places == "all" ? F1::MaxDrivers : atoi(_places.c_str());
+}
+
+int F1App::screenAt(const uint32_t sinceMs, const uint32_t nowMs, const int count) const {
+    return count > 1 ? static_cast<int>((nowMs - sinceMs) / (atoi(_screenSeconds.c_str()) * 1000) % count) : 0;
+}
+
+bool F1App::renderBetween(IDisplay& display, const uint32_t nowMs) {
+    const std::shared_ptr<const F1::Season> season = _season.season();
+    const int64_t epochMs = SystemClock::epochMs();
+    const F1::Session* next = F1::nextSession(*season, epochMs);
+
+    const int countdown = _showCountdown && next ? 1 : 0;
+    const F1::Circuit* circuit = _showTrack ? F1::nextTrack(*season, epochMs) : nullptr;
+    const int track = circuit ? 1 : 0;
+    const int drivers = _showDrivers ? pagesFor(season->drivers.rows.size(), places()) : 0;
+    const int teams = _showTeams ? pagesFor(season->teams.rows.size(), places()) : 0;
+    const int result = _showResult ? pagesFor(season->lastRace.rows.size(), places()) : 0;
+    const int count = countdown + track + drivers + teams + result;
+    if (count == 0) return false;
+
+    if (!_betweenShown) {
+        _betweenShown = true;
+        _betweenSinceMs = nowMs;
+    }
+    int screen = screenAt(_betweenSinceMs, nowMs, count);
+    if (screen < countdown) {
+        F1::drawCountdown(display, *season, *next, epochMs);
+        return true;
+    }
+    screen -= countdown;
+    if (screen < track) {
+        F1::drawTrack(display, *circuit, *season, epochMs);
+        return true;
+    }
+    screen -= track;
+    if (screen < drivers) {
+        F1::drawStandings(display, "DRIVERS", season->drivers, screen, *season, epochMs);
+        return true;
+    }
+    screen -= drivers;
+    if (screen < teams) {
+        F1::drawStandings(display, "TEAMS", season->teams, screen, *season, epochMs);
+        return true;
+    }
+    F1::drawResult(display, screen - teams, *season, epochMs);
+    return true;
+}
+
+bool F1App::renderEvent(IDisplay& display, const uint32_t nowMs) {
+    if (_eventShown && nowMs - _eventSinceMs < EventMs) {
+        F1::drawEvent(display, _event);
+        return true;
+    }
+    _eventShown = false;
+    F1::RaceEvent event;
+    while (_watcher.take(event)) {
+        // The answer may be a little newer than this frame, which makes the difference negative
+        if (!_alerts || static_cast<int32_t>(nowMs - event.atMs) > static_cast<int32_t>(EventExpiresMs)) continue;
+        _event = std::move(event);
+        _eventShown = true;
+        _eventSinceMs = nowMs;
+        F1::drawEvent(display, _event);
+        return true;
+    }
+    return false;
+}
+
 void F1App::renderLive(IDisplay& display, const uint32_t nowMs) {
     using F1::Flag;
     using F1::SessionKind;
@@ -264,108 +298,51 @@ void F1App::renderLive(IDisplay& display, const uint32_t nowMs) {
     const Flag flag = F1::currentFlag(_state);
     if (!_flagKnown) {
         // Whatever is out when the app starts showing isn't a change: no full screen, and a
-        // green flag's band is already over. Data from before the app was left doesn't tell what is
+        // green flag's strip is already over. Data from before the app was left doesn't tell what is
         // out now, so this waits for an answer
         _flagKnown = _answered;
         _flag = flag;
-        _flagChangedMs = nowMs - FlagFullScreenMs - GreenBandMs;
+        _flagChangedMs = nowMs - FinishFullScreenMs - GreenBandMs;
     } else if (flag != _flag) {
         _flag = flag;
         _flagChangedMs = nowMs;
     }
 
     const uint32_t flagAge = nowMs - _flagChangedMs;
-    if (hasFullScreen(flag) && flagAge < FlagFullScreenMs) {
-        drawFlagFullScreen(display, flag);
+    const uint32_t fullScreenMs = flag == Flag::Chequered ? FinishFullScreenMs : FlagFullScreenMs;
+    if (hasFullScreen(flag, _state) && flagAge < fullScreenMs) {
+        // A flag matters more than what happened just before it
+        _eventShown = false;
+        if (flag == Flag::Chequered) F1::drawFinish(display, _state);
+        else F1::drawFlagAlert(display, flag, _state);
         return;
     }
+    if (renderEvent(display, nowMs)) return;
 
-    constexpr int32_t LabelY = 12;
-    constexpr int32_t ValueY = 22;
-    char value[16];
-    char label[24];
-
+    const int page = screenAt(0, nowMs, pagesFor(_state.drivers.size(), places()));
     switch (_state.kind) {
         case SessionKind::Race:
-        case SessionKind::Sprint: {
-            drawTextCentered(display, 1, F1::shortMeetingName(_state.meeting), Colors::Silver);
-            drawTextCentered(display, LabelY, _state.kind == SessionKind::Race ? "LAP" : "SPRINT LAP", Colors::Gray);
-            if (_state.totalLaps > 0) {
-                snprintf(value, sizeof(value), "%d/%d", _state.currentLap, _state.totalLaps);
-            } else {
-                snprintf(value, sizeof(value), "%d", _state.currentLap);
-            }
-            drawTextCentered(display, ValueY, value, Colors::White, Fonts::Font5x7, 3);
+        case SessionKind::Sprint:
+            F1::drawRaceTable(display, _state, page, _gaps == "leader");
             break;
-        }
-
-        case SessionKind::Qualifying:
-        case SessionKind::SprintQualifying: {
-            // "Q2" / "SQ2", or just "Q" before the first part is known
-            const char* prefix = _state.kind == SessionKind::SprintQualifying ? "SQ" : "Q";
-            if (_state.qualifyingPart > 0) {
-                snprintf(label, sizeof(label), "%s%d", prefix, _state.qualifyingPart);
-            } else {
-                snprintf(label, sizeof(label), "%s", prefix);
-            }
-            renderTopDrivers(display, nowMs, label);
-            break;
-        }
-
         case SessionKind::Practice:
-            if (_state.practiceNumber > 0) {
-                snprintf(label, sizeof(label), "FP%d", _state.practiceNumber);
-            } else {
-                snprintf(label, sizeof(label), "FP");
-            }
-            renderTopDrivers(display, nowMs, label);
+        case SessionKind::Qualifying:
+        case SessionKind::SprintQualifying:
+            F1::drawTimesTable(display, _state, page, nowMs);
             break;
-
         case SessionKind::Unknown:
-            drawTextCentered(display, 1, F1::shortMeetingName(_state.meeting), Colors::Silver);
-            drawTextCentered(display, LabelY, "SESSION", Colors::Gray);
-            if (_state.hasClock) {
-                F1::formatClock(F1::remainingMs(_state, nowMs), value, sizeof(value));
-                drawTextCentered(display, ValueY, value, Colors::White, Fonts::Font5x7, strlen(value) > 5 ? 2 : 3);
-            }
+            F1::drawPlainSession(display, _state, nowMs);
             break;
     }
 
-    const bool flagBand = flag != Flag::None && (flag != Flag::Green || flagAge < FlagFullScreenMs + GreenBandMs);
+    const bool flagStrip = flag != Flag::None && (flag != Flag::Green || flagAge < FlagFullScreenMs + GreenBandMs);
     const F1::PitLane pit = F1::pitLane(_state);
-    const bool pitBand = pit != F1::PitLane::Open;
-    if (flagBand && (!pitBand || nowMs / BandAlternateMs % 2 == 0)) {
-        drawFlagBand(display, flag);
-    } else if (pitBand) {
-        drawPitBand(display, pit);
-    }
-}
-
-void F1App::renderTopDrivers(IDisplay& display, const uint32_t nowMs, const char* label) const {
-    const auto width = static_cast<int32_t>(display.width());
-
-    drawText(display, 2, 1, label, Colors::White, Fonts::Font5x7, 2);
-    if (_state.hasClock) {
-        char clock[16];
-        F1::formatClock(F1::remainingMs(_state, nowMs), clock, sizeof(clock));
-        drawTextRight(display, width - 2, 1, clock, Colors::White, Fonts::Font5x7, 2);
-    }
-
-    if (_state.topCount == 0) {
-        drawTextCentered(display, 28, "No laps yet", Colors::Gray);
-        return;
-    }
-    constexpr int32_t FirstRowY = 20;
-    constexpr int32_t RowHeight = 10;
-    for (int i = 0; i < _state.topCount; ++i) {
-        const F1::Driver& driver = _state.top[i];
-        const int32_t y = FirstRowY + i * RowHeight;
-
-        display.fillRect(2, static_cast<int16_t>(y - 1), 2, 9, Color::fromHex(driver.teamColor));
-        char position[4];
-        snprintf(position, sizeof(position), "%d", i + 1);
-        drawText(display, 7, y, position, Colors::Gray);
-        drawText(display, 16, y, driver.code.c_str(), Colors::White);
-        drawTextRight(display, width - 2, y, driver.bestLap.empty() ? "--" : driver.bestLap, Colors::White);
+    const bool pitStrip = pit != F1::PitLane::Open;
+    if (flagStrip && (!pitStrip || nowMs / BandAlternateMs % 2 == 0)) {
+        F1::drawFlagStrip(display, flag);
+    } else if (pitStrip) {
+        F1::drawPitStrip(display, pit);
+    } else if (const F1::RaceEvent* battle = _watcher.battle()) {
+        F1::drawBattleStrip(display, *battle);
     }
 }

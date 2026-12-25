@@ -57,9 +57,9 @@ class RecorderTest(unittest.TestCase):
         lines, _ = self.record(None, b"<html>", b"[]", {"data": {"f1LiveTimingState": None}}, reply)
         self.assertEqual([line["response"] for line in lines], [{"data": {"f1LiveTimingState": None}}, reply])
 
-    def test_asks_for_the_top_drivers_like_the_firmware(self):
+    def test_asks_for_the_drivers_like_the_firmware(self):
         _, queries = self.record(session("Race"), session("Practice"), session("Qualifying"), session("Race"))
-        self.assertEqual([("TimingData" in query) for _, _, query in queries], [False, False, True, True])
+        self.assertEqual([("TimingData" in query) for _, _, query in queries], [False, True, True, True])
         self.assertEqual({(path, kind) for path, kind, _ in queries}, {("/api/graphql", "application/json")})
 
     def test_carries_on_after_replies_of_unexpected_types(self):
@@ -98,7 +98,7 @@ class RecorderTest(unittest.TestCase):
     def test_query_is_the_firmwares(self):
         source = (Path(__file__).parents[1] / "src/apps/F1Timing.cpp").read_text(encoding="utf-8")
         function = source[source.index("std::string buildQuery("):source.index("void buildResponseFilter(")]
-        self.assertEqual(re.findall(r'"(.*?)"', function), [record.TOPICS, record.TOP_DRIVERS, record.MESSAGES, *record.QUERY])
+        self.assertEqual(re.findall(r'"(.*?)"', function), [record.TOPICS, record.DRIVERS, record.MESSAGES, *record.QUERY])
 
 
 if __name__ == "__main__":

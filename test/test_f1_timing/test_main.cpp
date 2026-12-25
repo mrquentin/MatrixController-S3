@@ -128,6 +128,29 @@ void test_parse_pit_messages() {
     TEST_ASSERT_EQUAL(F1::PitLane::EntryClosed, F1::pitLane(state));
 }
 
+void test_pit_exit_opens_with_the_race() {
+    const auto pitLane = [](const char* status, const int lap) {
+        JsonDocument filter, doc;
+        F1::buildResponseFilter(filter);
+        JsonDocument reply;
+        auto timing = reply["data"]["f1LiveTimingState"].to<JsonObject>();
+        timing["SessionInfo"]["Type"] = "Race";
+        timing["SessionStatus"]["Status"] = status;
+        timing["RaceControlMessages"]["Messages"][0]["Message"] = "PIT EXIT CLOSED";
+        timing["RaceControlMessages"]["Messages"][0]["Lap"] = lap;
+        std::string text;
+        serializeJson(reply, text);
+        deserializeJson(doc, text, DeserializationOption::Filter(filter));
+        F1::LiveState state;
+        TEST_ASSERT_TRUE(F1::parseLiveState(doc["data"], 0, 0, state));
+        return F1::pitLane(state);
+    };
+    TEST_ASSERT_EQUAL(F1::PitLane::ExitClosed, pitLane("Inactive", 1));
+    TEST_ASSERT_EQUAL(F1::PitLane::Open, pitLane("Started", 1));
+    // One during the race counts
+    TEST_ASSERT_EQUAL(F1::PitLane::ExitClosed, pitLane("Started", 20));
+}
+
 void test_query_always_has_messages() {
     TEST_ASSERT_NOT_EQUAL(std::string::npos, F1::buildQuery(nullptr).find("RaceControlMessages"));
     F1::LiveState state;
@@ -142,15 +165,64 @@ void test_query_fetches_timing_only_for_sessions_that_show_it() {
         state.kind = kind;
         return F1::buildQuery(&state).find(topic) != std::string::npos;
     };
-    // Qualifying needs TimingData for the part (Q1-Q3), and both need the top drivers
-    for (const auto kind : {F1::SessionKind::Practice, F1::SessionKind::Qualifying, F1::SessionKind::SprintQualifying}) {
-        TEST_ASSERT_TRUE(asks(kind, "TimingData"));
-        TEST_ASSERT_TRUE(asks(kind, "DriverList"));
+    // All of them show the drivers, with their tyres
+    for (const auto kind : {F1::SessionKind::Practice, F1::SessionKind::Qualifying, F1::SessionKind::SprintQualifying,
+                            F1::SessionKind::Sprint, F1::SessionKind::Race}) {
+        for (const char* topic : {"TimingData", "DriverList", "TimingAppData"}) TEST_ASSERT_TRUE(asks(kind, topic));
     }
-    // Races only show the lap count; TimingData is large
-    TEST_ASSERT_FALSE(asks(F1::SessionKind::Race, "TimingData"));
-    TEST_ASSERT_FALSE(asks(F1::SessionKind::Sprint, "DriverList"));
+    // They are large, so not before it's known that they are needed
+    TEST_ASSERT_FALSE(asks(F1::SessionKind::Unknown, "TimingData"));
     TEST_ASSERT_EQUAL(std::string::npos, F1::buildQuery(nullptr).find("TimingData"));
+}
+
+void test_gaps() {
+    TEST_ASSERT_EQUAL_INT32(353, F1::gapMs("+0.353"));
+    TEST_ASSERT_EQUAL_INT32(83456, F1::gapMs("+83.456"));
+    TEST_ASSERT_EQUAL_INT32(62345, F1::gapMs("+1:02.345"));
+    TEST_ASSERT_EQUAL_INT32(77432, F1::gapMs("1:17.432"));
+    for (const char* none : {"", "LAP 12", "1L", "+1 LAP", "2 L", "--"}) TEST_ASSERT_EQUAL_INT32(-1, F1::gapMs(none));
+}
+
+void test_parse_race_drivers() {
+    JsonDocument filter, doc;
+    F1::buildResponseFilter(filter);
+    deserializeJson(doc, R"({"data": {"f1LiveTimingState": {
+        "SessionInfo": {"Type": "Race", "Name": "Race", "Meeting": {"Name": "Italian Grand Prix", "Country": {"Code": "ITA"}}},
+        "SessionStatus": {"Status": "Started"},
+        "TimingData": {"Lines": {
+            "44": {"Position": "2", "GapToLeader": "+0.353", "IntervalToPositionAhead": {"Value": "+0.353", "Catching": true}, "InPit": true, "NumberOfPitStops": 1},
+            "3": {"Position": "1", "GapToLeader": "LAP 12", "IntervalToPositionAhead": {"Value": "LAP 12"}, "Stopped": true},
+            "5": {"Position": "4"}
+        }},
+        "TimingAppData": {"Lines": {
+            "44": {"GridPos": "4", "Stints": [{"Compound": "SOFT", "TotalLaps": 11}, {"Compound": "HARD", "New": "true", "TotalLaps": 3, "StartLaps": 0}]},
+            "3": {"GridPos": "", "Stints": [{"Compound": "UNKNOWN", "TotalLaps": 0}]}
+        }},
+        "DriverList": {"44": {"Tla": "HAM", "LastName": "Hamilton", "CountryCode": null, "TeamColour": "E8002D"}}
+    }}})", DeserializationOption::Filter(filter));
+    F1::LiveState state;
+    TEST_ASSERT_TRUE(F1::parseLiveState(doc["data"], 0, 0, state));
+    TEST_ASSERT_EQUAL_STRING("ITA", state.country.c_str());
+    // Nobody is third, so the fourth can't be placed
+    TEST_ASSERT_EQUAL(2, state.drivers.size());
+
+    const F1::Driver& second = state.drivers[1];
+    TEST_ASSERT_EQUAL(44, second.number);
+    TEST_ASSERT_EQUAL_STRING("HAMILTON", second.lastName.c_str());
+    TEST_ASSERT_EQUAL_STRING("GBR", second.country.c_str());
+    TEST_ASSERT_EQUAL_STRING("+0.353", second.interval.c_str());
+    TEST_ASSERT_EQUAL(4, second.gridPosition);
+    TEST_ASSERT_EQUAL(1, second.pitStops);
+    TEST_ASSERT_TRUE(second.inPit);
+    TEST_ASSERT_EQUAL('H', second.tyre);
+    TEST_ASSERT_EQUAL(3, second.tyreLaps);
+
+    // Known by the car's number until the names are in
+    const F1::Driver& first = state.drivers[0];
+    TEST_ASSERT_EQUAL_STRING("3", first.lastName.c_str());
+    TEST_ASSERT_TRUE(first.retired);
+    TEST_ASSERT_EQUAL('\0', first.tyre);
+    TEST_ASSERT_EQUAL(0, first.gridPosition);
 }
 
 void test_remaining_time() {
@@ -213,8 +285,11 @@ int main() {
     RUN_TEST(test_pit_messages);
     RUN_TEST(test_pit_lane);
     RUN_TEST(test_parse_pit_messages);
+    RUN_TEST(test_pit_exit_opens_with_the_race);
     RUN_TEST(test_query_always_has_messages);
     RUN_TEST(test_query_fetches_timing_only_for_sessions_that_show_it);
+    RUN_TEST(test_gaps);
+    RUN_TEST(test_parse_race_drivers);
     RUN_TEST(test_remaining_time);
     RUN_TEST(test_remaining_time_around_the_fetch);
     RUN_TEST(test_short_meeting_name);

@@ -14,6 +14,7 @@
 #include "SystemClock.h"
 #include "Log.h"
 #include "Storage.h"
+#include "F1SeasonData.h"
 #include "F1Sessions.h"
 #include "Tasks.h"
 
@@ -67,8 +68,11 @@ void Log::printf(const char*, ...) {}
 
 String urlEncode(const char* text) { return text; }
 
-int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
+int fetchJson(const String& url, JsonDocument& doc, const JsonDocument* filter, const HttpOptions& options) {
     int status;
+    if (isSeasonRequest(url)) {
+        return networkAnswers(Service::Season, url, options.timeoutMs, status) ? seasonResponse(url, doc, filter) : status;
+    }
     if (!networkAnswers(Service::Weather, url, options.timeoutMs, status)) return status;
     if (url.find("geocoding") != String::npos) {
         // Omit name so WeatherApp uses the configured city.

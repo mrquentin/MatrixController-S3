@@ -12,6 +12,9 @@ const STORAGE = {ok: 0, openFails: 1, full: 2}
 const FAULTS = {latency: 0, weather: REPLY.ok, race: REPLY.ok, storage: STORAGE.ok}
 const NOT_SAVED = "Applied, but couldn't be saved: it's lost when this page is reloaded"
 
+// Without the screens between sessions, F1 says what is wrong with MultiViewer
+const NO_SCREENS = {countdown: false, track: false, drivers: false, teams: false, result: false}
+
 /** A panel that has just drawn its first frame, at 0 ms, with weather and F1 set up. */
 async function start(active: string, faults: Partial<typeof FAULTS> = {}) {
     const matrix = await createMatrix()
@@ -41,29 +44,38 @@ async function start(active: string, faults: Partial<typeof FAULTS> = {}) {
             return matrix.HEAPU8.slice(pixels, pixels + WIDTH * HEIGHT * 3)
         },
         text: (ms: number) => read(panel.at(ms)),
+        /** The same for the F1 app's tables, which have a font of their own. */
+        table: (ms: number) => read(panel.at(ms), smallFont),
     }
     panel.faults(faults)
     matrix.ccall('initPanel', null, ['string'],
-        [JSON.stringify({active, apps: {weather: {city: 'Montreal'}, f1: {host: 'pc'}}})])
+        [JSON.stringify({active, apps: {weather: {city: 'Montreal'}, f1: {host: 'pc', ...NO_SCREENS}}})])
     panel.at(0)
     return panel
 }
 
-// The board's own font, to read the panel back: five columns per character, bit 0 on top
-const font = readFileSync(new URL('../../src/display/Font5x7.cpp', import.meta.url), 'utf8')
-const glyphs = new Map([...font.matchAll(/^ +((?:0x..,? ?){5})/gm)].map((row, i) =>
-    [row[1].match(/0x../g)!.map(Number).join(), String.fromCharCode(32 + i)]))
+// The board's own fonts, to read the panel back: one byte per column of a character, bit 0 on top
+function loadFont(name: string, width: number, height: number) {
+    const source = readFileSync(new URL(`../../src/display/${name}.cpp`, import.meta.url), 'utf8')
+    const rows = source.matchAll(new RegExp(`^ +((?:0x..,? ?){${width}})`, 'gm'))
+    const glyphs = new Map([...rows].map((row, i) =>
+        [row[1].match(/0x../g)!.map(Number).join(), String.fromCharCode(32 + i)]))
+    return {glyphs, width, height}
+}
+const normalFont = loadFont('Font5x7', 5, 7)
+const smallFont = loadFont('Font4x5', 4, 5)
+const DARK = 50 // the background of every other row in a table
 
-/** The lines of small text in a frame. */
-function read(frame: Uint8Array) {
-    const lit = (x: number, y: number) => y < HEIGHT && frame.subarray((y * WIDTH + x) * 3, (y * WIDTH + x + 1) * 3).some(Boolean)
-    const column = (x: number, y: number) => [0, 1, 2, 3, 4, 5, 6].reduce((bits, row) => bits | +lit(x, y + row) << row, 0)
+/** The longest text on each line of a frame. */
+function read(frame: Uint8Array, {glyphs, width, height} = normalFont) {
+    const lit = (x: number, y: number) => frame.subarray((y * WIDTH + x) * 3, (y * WIDTH + x + 1) * 3).some(value => value > DARK)
+    const column = (x: number, y: number) => Array.from({length: height}, (_, row) => +lit(x, y + row) << row).reduce((a, b) => a | b)
     const lines = []
-    for (let y = 0; y <= HEIGHT - 7; y++) {
+    for (let y = 0; y <= HEIGHT - height; y++) {
         const columns = Array.from({length: WIDTH}, (_, x) => column(x, y))
-        const found = [0, 1, 2, 3, 4, 5].flatMap(left => {
+        const found = Array.from({length: width + 1}, (_, i) => i).flatMap(left => {
             let text = ''
-            for (let x = left; x + 5 <= WIDTH; x += 6) text += glyphs.get(columns.slice(x, x + 5).join()) ?? '\n'
+            for (let x = left; x + width <= WIDTH; x += width + 1) text += glyphs.get(columns.slice(x, x + width).join()) ?? '\n'
             return text.split('\n').map(part => part.trim())
         })
         const longest = found.reduce((a, b) => b.length > a.length ? b : a)
@@ -80,7 +92,7 @@ const NOT_REACHABLE = ['MultiViewer', 'not reachable', 'pc:10101']
 describe('a slow network', () => {
     it('answers on the first frame by default', async () => {
         expect((await start('weather')).text(0)).toContain('Montreal')
-        expect((await start('f1')).text(0)).toContain('Canadian GP')
+        expect((await start('f1')).table(0)).toContain('CANADIAN GP')
     })
 
     it('leaves the loading screen on until each request has taken its delay', async () => {
@@ -91,7 +103,7 @@ describe('a slow network', () => {
 
         const race = await start('f1', {latency: 500})
         expect(race.text(490)).toEqual(CONNECTING)
-        expect(race.text(500)).toContain('Canadian GP')
+        expect(race.table(500)).toContain('CANADIAN GP')
     })
 
     it('lets other apps run, and answers the one that was left', async () => {
@@ -99,7 +111,7 @@ describe('a slow network', () => {
         panel.at(100)
         panel.show('f1')
         expect(panel.text(1100)).toEqual(CONNECTING) // asked for in the next frame, at 110
-        expect(panel.text(1110)).toContain('Canadian GP')
+        expect(panel.table(1110)).toContain('CANADIAN GP')
         panel.at(3000)
         // The job that was running when weather was left has finished, so there is no loading screen
         panel.show('weather')
@@ -111,7 +123,7 @@ describe('a slow network', () => {
         panel.at(500)
         panel.faults({race: REPLY.unreachable})
         expect(panel.text(990)).toEqual(CONNECTING)
-        expect(panel.text(1000)).toContain('Canadian GP')
+        expect(panel.table(1000)).toContain('CANADIAN GP')
     })
 
     it('drops an answer for settings that changed meanwhile, then asks again', async () => {
@@ -190,32 +202,32 @@ describe('MultiViewer answers', () => {
         expect(panel.text(failsAt)).toEqual(NOT_REACHABLE)
         panel.faults()
         expect(panel.text(failsAt + 4990)).toEqual(NOT_REACHABLE)
-        expect(panel.text(failsAt + 5000)).toContain('Canadian GP')
+        expect(panel.table(failsAt + 5000)).toContain('CANADIAN GP')
     })
 
     it('shows that there is no session, until one opens', async () => {
         const panel = await start('f1', {race: REPLY.noSession})
         expect(panel.text(0)).toEqual(['No live session', 'Open live timing', 'in MultiViewer'])
         panel.faults()
-        expect(panel.text(1000)).toContain('Canadian GP')
+        expect(panel.table(1000)).toContain('CANADIAN GP')
     })
 
     it("doesn't follow the weather service, whatever the PC is called", async () => {
         const panel = await start('f1', {weather: REPLY.unreachable})
         panel.configure('f1', {host: 'pc.open-meteo.com'})
-        expect(panel.text(10)).toContain('Canadian GP')
+        expect(panel.table(10)).toContain('CANADIAN GP')
     })
 
     it('keeps the race for 15 seconds without answers', async () => {
         const panel = await start('f1')
         panel.faults({race: REPLY.unreachable})
-        expect(panel.text(15_000)).toContain('Canadian GP')
+        expect(panel.table(15_000)).toContain('CANADIAN GP')
         expect(panel.text(21_000)).toEqual(NOT_REACHABLE)
     })
 })
 
 describe('F1 sessions and recordings', () => {
-    const LAP = '1:13.127' // the fastest in the sample Q1
+    const LAP = '1:13.127' // the fastest in the sample Q1 and practice
     const sample = async () => {
         const path = new URL('../../simulator/recordings/synthetic-qualifying.jsonl', import.meta.url)
         return readRecording(new File([readFileSync(path)], 'sample.jsonl'))
@@ -224,20 +236,20 @@ describe('F1 sessions and recordings', () => {
     it('fail like the race, and come back', async () => {
         const panel = await start('f1')
         panel.matrix._selectF1Session(3, 1)
-        expect(panel.text(2000)).toContain(LAP)
+        expect(panel.table(2000)).toContain(LAP)
         panel.faults({race: REPLY.unreachable})
-        expect(panel.text(16_000)).toContain(LAP)
+        expect(panel.table(16_000)).toContain(LAP)
         expect(panel.text(24_000)).toEqual(NOT_REACHABLE)
         panel.faults()
-        expect(panel.text(31_000)).toContain(LAP)
+        expect(panel.table(31_000)).toContain(LAP)
     })
 
     it('answer after the network delay', async () => {
         const panel = await start('f1', {latency: 500})
-        panel.at(600) // the race
+        panel.at(1100) // the race, then its drivers
         panel.matrix._selectF1Session(2, 1)
-        expect(panel.text(1100)).toContain('Canadian GP') // asked for in the next frame, at 610
-        expect(panel.text(1110)).toEqual(['No laps yet'])
+        expect(panel.table(1600)).not.toContain(LAP) // asked for in the next frame, at 1110
+        expect(panel.table(1610)).toContain(LAP)
     })
 
     it('play on while MultiViewer gives no answers', async () => {

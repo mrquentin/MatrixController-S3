@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <ArduinoJson.h>
 
 /// Reads F1 live timing as served by MultiViewer's GraphQL API (f1LiveTimingState and
@@ -20,14 +21,28 @@ namespace F1 {
     /// Which ends of the pit lane are closed.
     enum class PitLane : uint8_t { Open, EntryClosed, ExitClosed, Closed };
 
-    /// A driver in the session's top positions.
     struct Driver {
+        int number = 0;               // the car's
         std::string code;             // three-letter code, e.g. "VER"
-        std::string bestLap;          // e.g. "1:17.432", empty before a timed lap (in qualifying: in this part)
+        std::string lastName;         // in capitals, the code if unknown
+        std::string country;          // e.g. "NED", empty if unknown
         uint32_t teamColor = 0xFFFFFF;
+        std::string bestLap;          // e.g. "1:17.432", empty before a timed lap (in qualifying: in this part)
+
+        // Races only
+        std::string gapToLeader;      // e.g. "+12.345" or "1L", as the timing gives it
+        std::string interval;         // the same, to the car ahead
+        int gridPosition = 0;         // 0 if unknown
+        int pitStops = 0;
+        bool inPit = false;
+        bool pitOut = false;          // on the lap out of the pits
+        bool retired = false;         // or stopped on track
+
+        char tyre = '\0';             // S, M, H, I or W, '\0' if unknown
+        int tyreLaps = 0;
     };
 
-    constexpr int TopCount = 3;
+    constexpr int MaxDrivers = 24;
 
     struct LiveState {
         std::string meeting;          // e.g. "Italian Grand Prix"
@@ -45,9 +60,11 @@ namespace F1 {
         int totalLaps = 0;
         int qualifyingPart = 0;       // 1-3 during (sprint) qualifying, 0 otherwise
 
-        // Top positions, only filled when TimingData.Lines and DriverList were fetched
-        Driver top[TopCount];
-        int topCount = 0;             // leading entries of top that are known
+        std::string country;          // where the session is, e.g. "ITA"
+
+        // In order of position, only filled when TimingData.Lines and DriverList were fetched. Ends before
+        // the first position nobody has, which happens while the timing is being updated
+        std::vector<Driver> drivers;
 
         // Session clock: remainingMs was the time left at clockUtcMs (track time)
         bool hasClock = false;
@@ -68,6 +85,16 @@ namespace F1 {
     /// GraphQL query for the next poll. last is the previous answer (nullptr if none): its session
     /// session type decides which of the large topics are worth fetching.
     std::string buildQuery(const LiveState* last);
+
+    [[nodiscard]] bool isRace(SessionKind kind);
+    [[nodiscard]] bool isQualifying(SessionKind kind);
+    /// True once the session is over.
+    [[nodiscard]] bool isOver(const LiveState& state);
+    /// True before the session's start.
+    [[nodiscard]] bool isBeforeStart(const LiveState& state);
+
+    /// A gap like "+0.353" or "+1:02.345" in ms, or -1 for anything else ("LAP 12", "1L", "").
+    int32_t gapMs(const std::string& gap);
 
     /// Filter for the GraphQL response that keeps only what parseLiveState reads, so large topics
     /// like TimingData never take more memory than the few fields used.
