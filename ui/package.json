@@ -15,16 +15,16 @@
     "test": "vitest run --dir tests"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tsconfig/svelte": "^5.0.9",
-    "@types/node": "^24.19.4",
-    "daisyui": "^5.8.2",
+    "@types/node": "^24.19.5",
+    "daisyui": "^5.8.3",
     "happy-dom": "^21.0.4",
     "jsqr": "^1.4.0",
-    "svelte": "^5.59.2",
-    "svelte-check": "^4.7.8",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
     "typescript": "~6.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   },
