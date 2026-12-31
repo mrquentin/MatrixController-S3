@@ -16,6 +16,7 @@
     // Known apps get their own glyph and tint; new firmware apps fall back to a generic tile
     const APP_STYLE: Record<string, { icon: IconName, tint: string }> = {
         clock: { icon: 'clock', tint: 'bg-[#ff9500]' },
+        countdown: { icon: 'hourglass', tint: 'bg-[#af52de]' },
         text: { icon: 'text', tint: 'bg-[#007aff]' },
         weather: { icon: 'cloud', tint: 'bg-[#32ade6]' },
         f1: { icon: 'flag', tint: 'bg-[#ff3b30]' },

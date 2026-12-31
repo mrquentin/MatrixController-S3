@@ -13,6 +13,7 @@
 #include "apps/AppManager.h"
 #include "apps/AppRoutes.h"
 #include "apps/ClockApp.h"
+#include "apps/CountdownApp.h"
 #include "apps/F1App.h"
 #include "apps/TextApp.h"
 #include "apps/WeatherApp.h"
@@ -50,6 +51,7 @@ WifiSetup wifiSetup(server, systemManager);
 
 TextApp textApp;
 ClockApp clockApp;
+CountdownApp countdownApp;
 WeatherApp weatherApp;
 F1App f1App;
 
@@ -76,6 +78,7 @@ namespace {
         SystemClock::begin(settings.timezone);
 
         appManager.add(clockApp);
+        appManager.add(countdownApp);
         appManager.add(weatherApp);
         appManager.add(f1App);
         appManager.add(textApp);
