@@ -48,7 +48,7 @@ if installed() != pin:
 
 out = Path("ui/simulator/generated/matrix.mjs")
 out.parent.mkdir(parents=True, exist_ok=True)
-apps = "AppManager AppSettings PeriodicTask ClockApp TextApp WeatherApp WeatherIcons F1App F1Timing"
+apps = "AppManager AppSettings PeriodicTask ClockApp CountdownApp TextApp WeatherApp WeatherIcons F1App F1Timing"
 display = "IDisplay Font5x7 Text ScrollingText Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
 system = "Config RestartPolicy SystemManager SystemSettings net/WifiSetup net/WifiStore sensors/AutoOrientation"
 sources = [

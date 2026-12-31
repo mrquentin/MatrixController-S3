@@ -6,7 +6,7 @@ import {BAND_TOP, EPOCH, FLAGS, HEIGHT, picture, rows, start, WEATHER, WIDTH} fr
 // The clock shows the computer's local time, so the tests need a fixed time zone, with summer time
 process.env.TZ = 'America/Toronto'
 
-const APPS = ['clock', 'weather', 'f1', 'text']
+const APPS = ['clock', 'countdown', 'weather', 'f1', 'text']
 const isBlank = (pixels: Uint8Array) => pixels.every(value => value === 0)
 const countDifferent = (frames: Uint8Array[]) => new Set(frames.map(picture)).size
 
@@ -62,6 +62,79 @@ describe('clock', () => {
         const settings = [{}, {use24Hour: false}, {showSeconds: true}, {showDate: false}, {timeColor: '#FF0000'}]
         const frames = await Promise.all(settings.map(async clock => (await start('clock', {clock})).frame()))
         expect(countDifferent(frames)).toBe(settings.length)
+    })
+})
+
+describe('countdown', () => {
+    const MIDNIGHT = Date.UTC(2027, 0, 1, 5) // in Toronto
+    const HOUR = 3_600_000
+    type Panel = Awaited<ReturnType<typeof start>>
+    const at = (panel: Panel, epoch: number) => picture(panel.frame({epoch}))
+    const configure = (panel: Panel, config: object) => panel.request('configure', {id: 'countdown', config}).config
+
+    it.each([
+        ['days', -11 * 24 * HOUR - 1000], ['hours', -4 * HOUR], ['minutes', -5 * 60_000], ['seconds', -40_000],
+        ['ten', -9600], ['two', -1600], ['midnight', 0], ['fireworks', 3000],
+    ])('draws the %s', async (name, ms) => {
+        await expect(at(await start('countdown'), MIDNIGHT + ms)).toMatchFileSnapshot(`frames/countdown-${name}.txt`)
+    })
+
+    it('changes on the second, and shows zero exactly on time', async () => {
+        const panel = await start('countdown')
+        const eleven = at(panel, MIDNIGHT - 11_000)
+        expect(at(panel, MIDNIGHT - 10_001)).toBe(eleven)
+        // The last 10 seconds have a frame around the panel, which starts whole
+        const top = rows(panel.frame({epoch: MIDNIGHT - 10_000}), 0, 1)
+        expect(top.every((value, i) => value === top[i % 3])).toBe(true)
+        expect(isBlank(top)).toBe(false)
+        // The flash lights every LED from zero on, not before
+        const dark = (epoch: number) => panel.frame({epoch}).slice(0, 3)
+        expect([...dark(MIDNIGHT - 1)]).toEqual([0, 0, 0])
+        expect([...dark(MIDNIGHT)]).toEqual([255, 255, 255])
+    })
+
+    it('moves all through the last 10 seconds', async () => {
+        const panel = await start('countdown')
+        const frames = Array.from({length: 100}, (_, i) => panel.frame({epoch: MIDNIGHT - 10_000 + i * 100}))
+        expect(countDifferent(frames)).toBe(frames.length)
+    })
+
+    it('celebrates for an hour, then counts down to the next New Year', async () => {
+        const panel = await start('countdown')
+        const last = panel.frame({epoch: MIDNIGHT + HOUR - 1})
+        const next = panel.frame({epoch: MIDNIGHT + HOUR})
+        expect(picture(next)).not.toBe(picture(last))
+        // 2027 has 365 days, less the hour that has passed: counting to its last day looks the same
+        const december = await start('countdown', {countdown: {target: '2028-01-01 00:00'}})
+        expect(picture(next)).toBe(at(december, MIDNIGHT + HOUR))
+    })
+
+    it('follows the wall clock, not the time since the start', async () => {
+        const late = await start('countdown')
+        const early = await start('countdown')
+        early.frame({epoch: MIDNIGHT - 60_000})
+        const inputs = {ms: 55_500, epoch: MIDNIGHT - 4500}
+        expect(picture(early.frame(inputs))).toBe(picture(late.frame({...inputs, ms: 0})))
+    })
+
+    it('counts down to a chosen time, and shows only the message once its hour is over', async () => {
+        const panel = await start('countdown', {countdown: {target: '2026-06-01 10:43', message: 'Go'}})
+        const [before, zero] = [at(panel, EPOCH), at(panel, EPOCH + 60_000)]
+        expect(before).not.toBe(zero)
+        const after = at(panel, EPOCH + 60_000 + HOUR)
+        expect(at(panel, EPOCH + 60_000 + 48 * HOUR)).toBe(after)
+        expect(after).not.toBe(zero)
+    })
+
+    it('refuses a time that does not exist, and keeps the one it had', async () => {
+        const panel = await start('countdown')
+        const target = '2028-02-29 23:59'
+        expect(configure(panel, {target}).target).toBe(target)
+        for (const wrong of ['tomorrow', '2027-02-29 10:00', '2027-13-01 10:00', '2027-01-00 10:00', '2027-01-01 24:00',
+            '2027-01-01 10:60', '2027-01-01', '2038-01-01 00:00', '2027-01-01 10:-1', '2027-1-1 1:01 x']) {
+            expect(configure(panel, {target: wrong}).target, wrong).toBe(target)
+        }
+        expect(configure(panel, {target: ''}).target).toBe('')
     })
 })
 
@@ -180,6 +253,7 @@ describe('the page', () => {
         })
         const changes = {
             clock: {use24Hour: false, timeColor: '#123456'},
+            countdown: {target: '2030-07-14 23:00', message: 'Bonne fête', color: '#00FF80'},
             weather: {city: 'Québec', units: 'fahrenheit'},
             f1: {host: '192.168.1.20', port: 1234},
             text: {message: 'Bonjour "Matrix" \\ é', speed: 80},

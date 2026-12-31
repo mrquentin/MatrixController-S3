@@ -1,7 +1,7 @@
 # Matrix Controller
 
 Firmware and web UI for a HUB75 LED matrix driven by an [Adafruit MatrixPortal S3](https://www.adafruit.com/product/5778):
-a clock, weather, live F1 timing (from MultiViewer) and scrolling text, set up from a phone.
+a clock, a New Year countdown, weather, live F1 timing (from MultiViewer) and scrolling text, set up from a phone.
 
 - `src/`, `include/`: the firmware (PlatformIO, Arduino framework)
 - `ui/`: the web UI (Svelte), built into the firmware as `include/ui/*.h`
@@ -30,7 +30,7 @@ For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/i
 in a browser. The file includes the WebAssembly and UI and works offline. As it also contains the QR
 encoder in `simulator/esp_qrcode/`, the page shows that library's notices under **Licences**.
 
-The simulator compiles AppManager, all four apps, their settings and drawing code from
+The simulator compiles AppManager, all five apps, their settings and drawing code from
 `src/`. The build puts `simulator/include/` first on the include path to substitute browser
 adapters for board dependencies. Clock uses browser time. Weather and F1 use local sample
 responses, so changing the city or MultiViewer address makes no network requests.

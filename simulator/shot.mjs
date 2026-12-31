@@ -26,7 +26,7 @@ const names = choices => Object.keys(choices).join(', ')
 
 const HELP = `Usage: node simulator/shot.mjs [options]
 
-  --app NAME          clock (default), weather, f1 or text
+  --app NAME          clock (default), countdown, weather, f1 or text
   --set KEY=VALUE     changes a setting of that app, e.g. --set message=Hello; may be repeated. --describe lists them
   --at MS[,MS...]     when to take pictures, in simulated ms after the start (default 1000)
   --time ISO          what time it is at 0 ms (default 2026-06-01T14:42:00Z), shown in the time zone of --tz

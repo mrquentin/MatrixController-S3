@@ -5,6 +5,7 @@
 #include <optional>
 #include "apps/AppManager.h"
 #include "apps/ClockApp.h"
+#include "apps/CountdownApp.h"
 #include "apps/TextApp.h"
 #include "apps/F1App.h"
 #include "apps/WeatherApp.h"
@@ -34,6 +35,7 @@ namespace {
     constexpr auto file = "/littlefs/apps.json";  // where Storage.cpp puts it
     AppManager apps(path);
     ClockApp clockApp;
+    CountdownApp countdown;
     WeatherApp weather;
     F1App race;
     TextApp message;
@@ -100,6 +102,7 @@ extern "C" {
         Storage::begin();
         std::ofstream(file) << saved;
         apps.add(clockApp);
+        apps.add(countdown);
         apps.add(weather);
         apps.add(race);
         apps.add(message);
