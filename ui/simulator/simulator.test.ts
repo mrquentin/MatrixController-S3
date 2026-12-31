@@ -88,9 +88,9 @@ describe('countdown', () => {
         expect(top.every((value, i) => value === top[i % 3])).toBe(true)
         expect(isBlank(top)).toBe(false)
         // The flash lights every LED from zero on, not before
-        const dark = (epoch: number) => panel.frame({epoch}).slice(0, 3)
-        expect([...dark(MIDNIGHT - 1)]).toEqual([0, 0, 0])
-        expect([...dark(MIDNIGHT)]).toEqual([255, 255, 255])
+        const corner = (epoch: number) => [...panel.frame({epoch}).slice(0, 3)]
+        expect(corner(MIDNIGHT - 1)).toEqual([0, 0, 0])
+        expect(corner(MIDNIGHT)).toEqual([160, 160, 160])
     })
 
     it('moves all through the last 10 seconds', async () => {
@@ -124,6 +124,20 @@ describe('countdown', () => {
         const after = at(panel, EPOCH + 60_000 + HOUR)
         expect(at(panel, EPOCH + 60_000 + 48 * HOUR)).toBe(after)
         expect(after).not.toBe(zero)
+    })
+
+    it('shows the real time when summer time skips the chosen one', async () => {
+        const epoch = Date.UTC(2027, 2, 14, 6, 29) // 01:29 in Toronto, where 02:00 becomes 03:00
+        const [skipped, real] = await Promise.all(['2027-03-14 02:30', '2027-03-14 03:30']
+            .map(async target => at(await start('countdown', {countdown: {target}}), epoch)))
+        expect(skipped).toBe(real)
+    })
+
+    it('waits for the clock to be set', async () => {
+        const unset = await start('countdown')
+        const alsoUnset = await start('countdown', {countdown: {target: '2027-06-01 12:00'}})
+        expect(at(unset, 0)).toBe(at(alsoUnset, 0))
+        expect(at(unset, 0)).not.toBe(at(unset, MIDNIGHT))
     })
 
     it('refuses a time that does not exist, and keeps the one it had', async () => {

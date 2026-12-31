@@ -16,6 +16,8 @@ namespace {
     constexpr int32_t FinalMs = 10'000;
     constexpr int64_t CelebrationMs = 60 * 60 * 1000;
     constexpr int32_t FlashMs = 600;
+    // Below full white, which would ask everything of the power supply at once, right at midnight
+    constexpr int32_t FlashPeak = 160;
 
     constexpr int32_t TitleY = 6;
     constexpr int32_t DaysY = 22;
@@ -170,7 +172,7 @@ void CountdownApp::settings(AppSettings& settings) {
 
 void CountdownApp::render(IDisplay& display, uint32_t) {
     const int64_t now = SystemClock::epochMs();
-    if (!SystemClock::synced()) {
+    if (now == 0) {  // not synced yet
         drawLines(display, {{"Syncing time...", _color}});
         return;
     }
@@ -189,7 +191,13 @@ void CountdownApp::render(IDisplay& display, uint32_t) {
 
 tm CountdownApp::target(const int64_t nowMs) const {
     tm local{};
-    if (parseTarget(_target, local)) return local;
+    if (parseTarget(_target, local)) {
+        // Summer time can skip the chosen time: show the one that it really counts down to
+        local.tm_isdst = -1;
+        const time_t chosen = mktime(&local);
+        localtime_r(&chosen, &local);
+        return local;
+    }
 
     const auto now = static_cast<time_t>(nowMs / 1000);
     localtime_r(&now, &local);
@@ -265,7 +273,10 @@ void CountdownApp::drawCelebration(IDisplay& display, const int64_t msSince, con
     if (msSince < CelebrationMs) {
         const auto ms = static_cast<uint32_t>(msSince);
         // A flash of light first
-        if (ms < FlashMs) display.fill(Colors::White.scaled(fadeOut(static_cast<int32_t>(ms), FlashMs)));
+        if (ms < FlashMs) {
+            const int32_t brightness = fadeOut(static_cast<int32_t>(ms), FlashMs) * FlashPeak / 255;
+            display.fill(Colors::White.scaled(static_cast<uint8_t>(brightness)));
+        }
         for (uint32_t i = 0; i < Shells; ++i) {
             const uint32_t start = i * ShellMs / Shells;
             if (ms < start) break;
