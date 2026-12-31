@@ -147,6 +147,60 @@ export interface AppInfo {
     name: string;
     schema: AppField[];
     config: AppConfig;
+    // Missing for the apps that are part of the firmware
+    package?: AppPackage;
+}
+
+// What an app may reach on the network
+export interface AppPermissions {
+    hosts: string[];
+    // The setting with the address of a device on the local network, or empty
+    lan: string;
+}
+
+export interface AppPackage {
+    version: string;
+    description: string;
+    icon: string;
+    tint: string;
+    // The repository it came from ("owner/name"), empty when it was a file
+    source: string;
+    permissions: AppPermissions;
+    // The version before the last update, if it's still there to go back to
+    previousVersion?: string;
+    // Why it has stopped
+    problem?: string;
+}
+
+// GET /api/apps/catalog, see AppCatalog::describe on the board
+export interface Catalog {
+    // Looking up the apps, or installing one
+    busy: boolean;
+    installing?: string;
+    // Why the last install failed
+    error?: string;
+    repositories: CatalogRepository[];
+}
+
+export interface CatalogRepository {
+    name: string;
+    official: boolean;
+    error?: string;
+    // Missing until its apps were looked up
+    checkedSecondsAgo?: number;
+    apps: CatalogApp[];
+}
+
+export interface CatalogApp {
+    id: string;
+    name: string;
+    description: string;
+    icon: string;
+    tint: string;
+    // The newest that this firmware runs, null when it needs newer firmware
+    version: string | null;
+    size?: number;
+    permissions?: AppPermissions;
 }
 
 export interface AppsState {

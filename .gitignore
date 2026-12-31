@@ -19,3 +19,7 @@ dist/
 
 # Left by simulator/test_record.py
 __pycache__/
+
+# App packages built by sdk/build.py, and those in apps/factory/ as a header for the firmware
+/apps/dist/
+include/factory/

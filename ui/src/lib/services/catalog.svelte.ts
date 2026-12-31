@@ -1,0 +1,128 @@
+import {apiRequest, type ApiResponse} from "$lib/api";
+import {ENDPOINTS, UPDATE_PASSWORD_HEADER} from "$lib/config";
+import {requestFailure, type Failure} from "$lib/failures";
+import type {AppInfo, Catalog, CatalogApp} from "$lib/interfaces";
+import {appsStore} from "$lib/services/apps.svelte";
+import {busyStore} from "$lib/services/busy.svelte";
+
+const POLL_MS = 1000;
+// Opening the page looks the apps up again after this long
+const RECHECK_AFTER_SECONDS = 10 * 60;
+
+// Whether version a comes after b, both like 1.2.3
+export function isNewer(a: string, b: string): boolean {
+    const [left, right] = [a, b].map(version => version.split('.').map(Number));
+    for (let i = 0; i < 3; i++) {
+        if (left[i] !== right[i]) return left[i] > right[i];
+    }
+    return false;
+}
+
+// The apps there are to install, and installing them. The board does the work, this follows it
+class CatalogStore {
+    state = $state<Catalog | null>(null);
+    failure = $state<Failure | null>(null);
+    // Kept while the page is open once the board took it, so that it's only asked for once
+    password = $state('');
+
+    private following: Promise<void> | null = null;
+
+    async open(): Promise<void> {
+        await this.load();
+        const stale = this.state?.repositories.some(({ checkedSecondsAgo, error }) =>
+            error || checkedSecondsAgo === undefined || checkedSecondsAgo > RECHECK_AFTER_SECONDS);
+        if (stale && !this.state?.busy) await this.refresh();
+        else await this.follow();
+    }
+
+    async load(): Promise<void> {
+        const response = await apiRequest<Catalog>(ENDPOINTS.APP_CATALOG);
+        if (response.data) this.state = response.data;
+        this.failure = requestFailure(response, "Couldn't load the list of apps");
+    }
+
+    async refresh(): Promise<void> {
+        const response = await busyStore.run(() => apiRequest<null>(ENDPOINTS.CATALOG_REFRESH, 'POST'));
+        this.failure = requestFailure(response, "Couldn't look for apps");
+        if (!this.failure) await this.follow();
+    }
+
+    // Until the board is done with what it's doing
+    private follow(): Promise<void> {
+        return this.following ??= (async () => {
+            await this.load();
+            while (this.state?.busy) {
+                await new Promise(resolve => setTimeout(resolve, POLL_MS));
+                await this.load();
+            }
+            this.following = null;
+        })();
+    }
+
+    // These return why it didn't work, or null
+    async install(repository: string, app: CatalogApp): Promise<string | null> {
+        const problem = await this.change(ENDPOINTS.CATALOG_INSTALL, { repository, id: app.id, version: app.version });
+        if (problem) return problem;
+        await this.follow();
+        await appsStore.load();
+        return this.state?.error ?? this.failure?.message ?? null;
+    }
+
+    async addRepository(name: string): Promise<string | null> {
+        const problem = await this.change(ENDPOINTS.REPOSITORY_ADD, { name });
+        if (!problem) await this.refresh();
+        return problem;
+    }
+
+    async removeRepository(name: string): Promise<string | null> {
+        const problem = await this.change(ENDPOINTS.REPOSITORY_REMOVE, { name });
+        await this.load();
+        return problem;
+    }
+
+    async remove(id: string, settings: boolean): Promise<string | null> {
+        const problem = await this.change(ENDPOINTS.APP_REMOVE, { id, settings });
+        await appsStore.load();
+        return problem;
+    }
+
+    async rollBack(id: string): Promise<string | null> {
+        const problem = await this.change(ENDPOINTS.APP_ROLLBACK, { id });
+        await appsStore.load();
+        return problem;
+    }
+
+    async upload(file: File): Promise<string | null> {
+        const problem = await busyStore.run(async () => {
+            try {
+                const response = await fetch(ENDPOINTS.APP_UPLOAD, {
+                    method: 'POST', body: file,
+                    headers: { 'Content-Type': 'application/octet-stream', [UPDATE_PASSWORD_HEADER]: this.password },
+                });
+                return response.ok ? null : (await response.json()).details as string;
+            } catch {
+                return 'The upload was interrupted';
+            }
+        });
+        if (problem === 'Wrong update password') this.password = '';
+        await appsStore.load();
+        return problem;
+    }
+
+    // The app in the repository it came from, if there's a newer version
+    updateFor(app: AppInfo): CatalogApp | undefined {
+        if (!app.package?.source) return undefined;
+        const repository = this.state?.repositories.find(({ name }) => name === app.package!.source);
+        return repository?.apps.find(({ id, version }) => id === app.id && version && isNewer(version, app.package!.version));
+    }
+
+    private async change(url: string, body: object): Promise<string | null> {
+        const response: ApiResponse<null> = await busyStore.run(() =>
+            apiRequest<null>(url, 'POST', body, { [UPDATE_PASSWORD_HEADER]: this.password }));
+        // Asked for again next time
+        if (response.status === 401) this.password = '';
+        return response.error;
+    }
+}
+
+export const catalogStore = new CatalogStore();

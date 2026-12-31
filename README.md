@@ -4,6 +4,9 @@ Firmware and web UI for a HUB75 LED matrix driven by an [Adafruit MatrixPortal S
 a clock, a New Year countdown, weather, live F1 timing (from MultiViewer) and scrolling text, set up from a phone.
 
 - `src/`, `include/`: the firmware (PlatformIO, Arduino framework)
+- `apps/`: the apps, which are installed and updated on their own. **[How to write one](apps/README.md)**
+- `sdk/`: what apps are built with and on
+- `lib/wamr/`: the WebAssembly runtime that runs them on the board
 - `ui/`: the web UI (Svelte), built into the firmware as `include/ui/*.h`
 - `android/`: a small Android app that shows the web UI full screen (see below)
 - `test/`: firmware unit tests, run on the computer
@@ -30,8 +33,8 @@ For a portable demo, run `npm run simulator:build` and open `ui/simulator/dist/i
 in a browser. The file includes the WebAssembly and UI and works offline. As it also contains the QR
 encoder in `simulator/esp_qrcode/`, the page shows that library's notices under **Licences**.
 
-The simulator compiles AppManager, all five apps, their settings and drawing code from
-`src/`. The build puts `simulator/include/` first on the include path to substitute browser
+The simulator compiles AppManager and the clock from `src/`, and runs the same app packages as a board, built
+from `apps/`, in the same WebAssembly runtime. The build puts `simulator/include/` first on the include path to substitute browser
 adapters for board dependencies. Clock uses browser time. Weather and F1 use local sample
 responses, so changing the city or MultiViewer address makes no network requests.
 Choose weather conditions, switch race flags, cycle through a sample sequence or close the pit lane.
@@ -102,7 +105,7 @@ Imitated, in `simulator/boot.cpp` and `simulator/include/`:
 `platformio.ini`. The apps are compiled against the real headers in `include/`, so a changed
 declaration that the simulator doesn't follow fails to build.
 
-The apps' background jobs run in the firmware's own `PeriodicTask.cpp`, on the few FreeRTOS calls in
+The apps' requests are made by the firmware's own `AppNetwork.cpp`, on the few FreeRTOS calls in
 `simulator/Tasks.cpp`. A job that waits for the network is suspended with Emscripten's Asyncify. Only
 the functions listed in `simulator/build.py`, and the ones calling a wait directly, can be suspended:
 if a job ever reaches the network through another function pointer or virtual call, add that caller there.
@@ -195,6 +198,19 @@ The picture follows the board's accelerometer, so the panel can hang either way 
 Settings → Panel → Orientation can fix it upright or flipped instead; Status → Orientation shows the
 sensor's readings.
 
+## Installing apps
+
+Apps → Get apps lists the official apps and those of any GitHub repository you add, and installs them from there
+or from a file. An app's own page updates it, goes back to the version before, or removes it. All of this takes the
+update password. The board downloads apps itself and keeps them on its storage, so they run without internet, and
+firmware updates leave them alone. `pio run -t uploadfs` replaces them, along with the settings.
+
+After an update, an app that keeps failing within its first minute goes back to the previous version by itself.
+In the first 30 seconds of new firmware only the clock runs: an app that crashed then would undo the update.
+
+Up to 16 apps fit, as long as half a megabyte stays free. The board keeps the ones shown last in memory, so they come
+back with the data they had; one that was shown long ago may have to load it again.
+
 ## Watching the panel from the web UI
 
 Status → Live view → Show displays what the panel shows now, about five times a second. Nothing is
@@ -224,7 +240,7 @@ over 5 seconds at a time, next to the memory figures. The apps are drawn 62 time
 
 ## Settings storage
 
-The panel and app settings are kept as JSON files on a LittleFS partition. The first start creates it,
+The panel and app settings are kept as JSON files on a LittleFS partition, next to the installed apps. The first start creates it,
 so `pio run -t uploadfs` isn't needed: that replaces all saved settings with the files in `data/`.
 The WiFi network and the update password are kept elsewhere (NVS) and survive it.
 
@@ -289,4 +305,5 @@ Pull requests are squash-merged, so their title becomes the commit message and m
 | `fix: clock skips a second`            | patch, 1.2.0 → 1.2.1   |
 | `feat: add a countdown app`            | minor, 1.2.0 → 1.3.0   |
 | `feat!: drop 32 px tall panels`        | major, 1.2.0 → 2.0.0   |
+| `feat(apps): ...`, `fix(apps): ...`    | none: only changes `apps/`, which are published on their own |
 | `docs:`, `chore:`, `ci:`, `test:`, `refactor:` | none (ships with the next release) |

@@ -9,24 +9,18 @@
     import PageHeader from "$lib/PageHeader.svelte";
     import PanelPreview from "$lib/PanelPreview.svelte";
     import AppDetail from "$lib/AppDetail.svelte";
-    import Icon, {type IconName} from "$lib/Icon.svelte";
+    import AppIcon from "$lib/AppIcon.svelte";
+    import AppStore from "$lib/AppStore.svelte";
+    import Icon from "$lib/Icon.svelte";
+    import {catalogStore} from "$lib/services/catalog.svelte";
 
     let { config }: { config: ConfigState | null } = $props();
-
-    // Known apps get their own glyph and tint; new firmware apps fall back to a generic tile
-    const APP_STYLE: Record<string, { icon: IconName, tint: string }> = {
-        clock: { icon: 'clock', tint: 'bg-[#ff9500]' },
-        countdown: { icon: 'hourglass', tint: 'bg-[#af52de]' },
-        text: { icon: 'text', tint: 'bg-[#007aff]' },
-        weather: { icon: 'cloud', tint: 'bg-[#32ade6]' },
-        f1: { icon: 'flag', tint: 'bg-[#ff3b30]' },
-    };
-    const FALLBACK_STYLE = { icon: 'overview' as IconName, tint: 'bg-[#8e8e93]' };
 
     let apps = $derived(appsStore.state);
     let shownFailure = $derived(appsStore.stale && restartStore.away ? null : appsStore.failure);
     let retry = $derived(appsStore.stale ? () => appsStore.load() : undefined);
     let openId = $state<string | null>(null);
+    let storeOpen = $state(false);
 
     let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
     let openApp = $derived(apps?.apps.find(a => a.id === openId));
@@ -34,6 +28,11 @@
     function open(id: string | null) {
         openId = id;
         appsStore.seenFailure();
+        window.scrollTo({ top: 0 });
+    }
+
+    function openStore(open: boolean) {
+        storeOpen = open;
         window.scrollTo({ top: 0 });
     }
 
@@ -48,8 +47,12 @@
     <div in:push={{ direction: 1 }}>
         {#key openApp.id}
             <AppDetail app={openApp} active={apps?.active === openApp.id} failure={shownFailure} onRetry={retry}
-                       onActivate={() => appsStore.activate(openApp)} onBack={() => open(null)}/>
+                       onActivate={() => appsStore.activate(openApp)} onBack={() => open(null)} manage={!!config}/>
         {/key}
+    </div>
+{:else if storeOpen}
+    <div in:push={{ direction: 1 }}>
+        <AppStore onBack={() => openStore(false)}/>
     </div>
 {:else}
     <div in:push={{ direction: -1 }}>
@@ -70,19 +73,16 @@
                 <h2 class="section-header">Library</h2>
                 <ul class="grouped">
                     {#each apps.apps as app (app.id)}
-                        {@const style = APP_STYLE[app.id] ?? FALLBACK_STYLE}
                         {@const isActive = apps.active === app.id}
                         {@const form = appForm(app.id)}
                         <li class="grouped-row gap-0 p-0">
                             <button type="button" class="pressable-row flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left transition-colors"
                                     onclick={() => open(app.id)}>
-                                <span class="flex size-8 shrink-0 items-center justify-center rounded-[0.5rem] text-white {style.tint}">
-                                    <Icon name={style.icon} class="size-5" strokeWidth={2}/>
-                                </span>
+                                <AppIcon icon={app.package?.icon ?? 'clock'} tint={app.package?.tint ?? '#ff9500'}/>
                                 <span class="min-w-0">
                                     <span class="block truncate">{app.name}</span>
-                                    <span class="block text-[0.8125rem] {form.dirty || form.failure ? 'text-warning' : isActive ? 'text-success' : 'text-base-content/50'}">
-                                        {form.dirty || form.retry ? 'Changes not saved' : form.failure ? 'Last change was lost' : isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
+                                    <span class="block text-[0.8125rem] {form.dirty || form.failure || app.package?.problem ? 'text-warning' : isActive ? 'text-success' : 'text-base-content/50'}">
+                                        {form.dirty || form.retry ? 'Changes not saved' : form.failure ? 'Last change was lost' : app.package?.problem ? 'Has stopped' : catalogStore.updateFor(app) ? 'Update available' : isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
                                     </span>
                                 </span>
                                 <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
@@ -104,6 +104,16 @@
                 </ul>
                 <p class="section-footer">Only one app is on the panel at a time. Tap an app to change its settings.</p>
             </section>
+            <!-- Not in the simulator, which has no internet to get apps from -->
+            {#if config}
+                <div class="grouped mt-8">
+                    <button type="button" class="grouped-row pressable-row font-medium text-primary transition-colors" onclick={() => openStore(true)}>
+                        <Icon name="download" class="size-5" strokeWidth={2}/>
+                        Get apps
+                        <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
+                    </button>
+                </div>
+            {/if}
         {/if}
     </div>
 {/if}

@@ -15,6 +15,7 @@
         play: 'M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z',
         plus: 'M12 4.5v15m7.5-7.5h-15',
         minus: 'M5 12h14',
+        download: 'M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3',
         check: 'm4.5 12.75 6 6 9-13.5',
         lock: 'M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z',
         power: 'M5.636 5.636a9 9 0 1 0 12.728 0M12 3v9',
@@ -22,6 +23,7 @@
     } as const;
 
     export type IconName = keyof typeof PATHS;
+    export const isIcon = (name: string): name is IconName => Object.hasOwn(PATHS, name);
 </script>
 
 <script lang="ts">

@@ -1,5 +1,5 @@
 # Checks every pull request: the web UI (types, tests, build), the firmware's unit tests, the firmware
-# build, the browser simulator (build, tests, smoke test) and the Android app build. The release
+# build, the browser simulator with the apps (build, tests, smoke test) and the Android app build. The release
 # workflow runs it again on main before publishing.
 name: CI
 
@@ -134,6 +134,8 @@ jobs:
           name: simulator-frames
           path: ui/simulator/frames
           retention-days: 14
+      - name: Test the app catalog
+        run: python sdk/test_catalog.py
       - name: Test the F1 recorder
         run: python simulator/test_record.py
       - name: Pictures from the command line

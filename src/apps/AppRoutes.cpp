@@ -14,6 +14,10 @@ namespace {
             case AppManager::Result::NotSaved:
                 sendError(request, 500, Storage::notSavedMessage());
                 return true;
+            case AppManager::Result::Failed: sendError(request, 409, "The app has stopped. Show it again to restart it"); return true;
+            case AppManager::Result::NotYet:
+                sendError(request, 503, "Apps start half a minute after a firmware update, try again then");
+                return true;
         }
         return false;
     }

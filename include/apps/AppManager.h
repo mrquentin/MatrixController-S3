@@ -3,51 +3,175 @@
 #ifndef _APPMANAGER_h
 #define _APPMANAGER_h
 
+#include <atomic>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <ArduinoJson.h>
 #include "apps/App.h"
+#include "apps/AppNetwork.h"
+#include "apps/AppPackage.h"
+#include "apps/WasmApp.h"
 #include "display/IDisplay.h"
 
-/// Owns the list of apps, renders the active one and switches between them.
-/// Settings and the active app are saved to a JSON file and restored by begin().
+/// Owns the apps, renders the active one and switches between them: the clock, which is part of the firmware
+/// and always works, and the installed ones, which are WebAssembly programs in packages (see sdk/).
+///
+/// Installed apps are loaded when first shown or set up. The ones shown before stay in memory while there is
+/// enough, so that they come back with the data they had. One that fails is started again twice, then shows
+/// an error on the panel; one that was just updated goes back to its previous version instead.
+///
+/// Two files keep the state. Settings and the active app are in the settings file, and stay there when an
+/// app is removed unless asked otherwise. The registry says which package files are installed. An install, update
+/// or removal happens at the moment the registry is saved, so a power cut leaves the old state or the new.
 ///
 /// render() is for the loop task; the other public methods are safe to call from any task.
 class AppManager {
 public:
-    explicit AppManager(const char* filePath);
+    AppManager(const char* settingsFile, const char* registryFile);
 
-    /// Registers an app. Call before begin(). The app must outlive the manager.
+    /// Registers an app of the firmware. Call before begin(). The app must outlive the manager. The first
+    /// one stands in when an installed app can't run.
     void add(App& app);
 
-    /// Restores saved settings and activates the saved app (or the first one).
+    /// Restores the installed apps and their settings, and activates the saved app (or the first one).
+    /// Installs the factory apps if they never were.
     void begin();
+
+    /// Installed apps don't run before this: a crash while new firmware is on probation would undo the update.
+    /// The first app is shown meanwhile. Stays allowed once it was.
+    void allowInstalledApps() { _allowed = true; }
 
     /// Draws a full frame of the active app and presents it.
     void render(IDisplay& display, uint32_t nowMs);
+    /// Lets the active app start what's due and passes on what came in. Part of render(). Returns true if
+    /// anything came in.
+    bool step(uint32_t nowMs);
 
-    enum class Result : uint8_t { Ok, UnknownApp, NotSaved };
+    enum class Result : uint8_t {
+        Ok,
+        UnknownApp,
+        NotSaved,
+        /// The app doesn't run, problem() tells why
+        Failed,
+        /// Installed apps aren't allowed to run yet
+        NotYet,
+    };
 
-    /// Switches to the app with this id and saves the choice.
+    /// Switches to the app with this id and saves the choice. Also starts an app that has failed again.
     Result activate(std::string_view id);
 
     /// Applies and saves settings for the app with this id, then writes the resulting
     /// settings into result.
     Result setConfig(std::string_view id, JsonObjectConst config, JsonObject result);
 
-    /// Writes {active, apps: [{id, name, schema, config}]} for the web UI.
+    /// Installs a package, or replaces the installed one. source is the repository it's from
+    /// ("owner/name"), empty for a file. Returns nullptr, or why it wasn't installed. The settings of an app
+    /// with the same id from another source aren't passed on.
+    const char* install(const uint8_t* data, size_t size, const std::string& source);
+    /// Goes back to the version before the last update, with the settings from then.
+    const char* rollBack(std::string_view id);
+    const char* remove(std::string_view id, bool withSettings);
+
+    /// The repositories that the user added, besides the official one.
+    std::vector<std::string> repositories();
+    /// Returns nullptr, or why it wasn't changed. Removing one keeps the apps from it.
+    const char* addRepository(const std::string& name);
+    const char* removeRepository(const std::string& name);
+
+    /// Writes {active, apps: [{id, name, schema, config, ...}]} for the web UI.
     void describe(JsonObject out);
+    /// Makes an app fetch its data again.
+    void refresh(std::string_view id);
 
 private:
-    [[nodiscard]] App* find(std::string_view id) const;
-    void switchTo(App* app);
-    /// Everything that's saved, as it is now. Call with _mutex held.
-    void snapshot(JsonDocument& doc) const;
+    struct Previous {
+        std::string file;
+        std::string version;
+        JsonDocument config;
+    };
+    struct Entry {
+        /// Its documents go into PSRAM
+        Entry();
 
-    const char* _filePath;
-    std::vector<App*> _apps;
-    App* _active = nullptr;
+        /// One of the firmware's apps, or nullptr for an installed one. The rest is for those
+        App* builtIn = nullptr;
+
+        AppManifest manifest;
+        /// Its package, empty for a factory app that couldn't be saved
+        std::string file;
+        std::string source;
+        std::unique_ptr<Previous> previous;
+        /// Updated, and hasn't run for long enough yet to be sure about it
+        bool onTrial = false;
+        /// Times in a row that it took the board down
+        int crashes = 0;
+        /// Why it isn't running any more, empty if it may
+        std::string problem;
+
+        /// The settings as last applied
+        JsonDocument config;
+        std::unique_ptr<WasmApp> program;
+        /// Stands for the running program, for answers to its requests
+        uint32_t token = 0;
+        uint32_t shownMs = 0;
+        uint32_t startedMs = 0;
+        int failures = 0;
+
+        [[nodiscard]] const char* id() const { return builtIn ? builtIn->id() : manifest.id.c_str(); }
+        [[nodiscard]] const char* name() const { return builtIn ? builtIn->name() : manifest.name.c_str(); }
+    };
+
+    [[nodiscard]] Entry* find(std::string_view id) const;
+    /// The entry to draw: the active one, or the first if that can't run yet
+    [[nodiscard]] Entry* shown() const;
+
+    // Call these with _mutex held
+    void switchTo(Entry* entry);
+    bool start(Entry& entry);
+    void stop(Entry& entry);
+    void failed(Entry& entry, const std::string& reason);
+    void makeRoom(const Entry& keep);
+    void show(Entry& entry);
+    bool configure(Entry& entry, JsonObjectConst changes);
+    void drawProblem(IDisplay& display, const Entry& entry) const;
+    /// Everything that's saved, as it is now
+    void snapshotSettings(JsonDocument& doc) const;
+    void snapshotRegistry(JsonDocument& doc) const;
+
+    // Call these with _changing held, but not _mutex
+    [[nodiscard]] bool saveSettings();
+    [[nodiscard]] bool saveRegistry();
+    /// Swaps the entry with this id for another one, or removes it. Gives the old one back
+    std::unique_ptr<Entry> exchange(std::string_view id, std::unique_ptr<Entry> next, bool passOnSettings, const JsonDocument* settings);
+    void loadRegistry();
+    void installFactoryApps();
+    void deleteUnusedPackages();
+    /// Does what render() can't, as it writes to the flash
+    void settleTrials();
+
+    const char* _settingsFile;
+    const char* _registryFile;
+    std::vector<std::unique_ptr<Entry>> _entries;
+    Entry* _active = nullptr;
+    AppNetwork _network;
+    std::atomic<bool> _allowed{false};
+    bool _showing = false;  // whether the active app was told that it's shown
+    uint32_t _lastToken = 0;
+    uint32_t _lastFile = 0;
+    // Set by the loop task when there is something for settleTrials()
+    std::string _toRollBack;
+    bool _registryChanged = false;
+
+    // Saved settings of every app there ever was, unless they were removed with it
+    JsonDocument _settings;
+    // Which source the settings of removed apps belong to, by id
+    JsonDocument _removed;
+    std::vector<std::string> _factoryInstalled;
+    std::vector<std::string> _repositories;
+
     // Held by a change until it's saved, so that changes are saved in order. Always taken before _mutex,
     // which isn't held while the flash is written: render() needs it for every frame
     std::mutex _changing;

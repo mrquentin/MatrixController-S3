@@ -1,12 +1,15 @@
 #include "Storage.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <dirent.h>
 #include <unistd.h>
+#include <Arduino.h>
 #include <LittleFS.h>
 #include <esp_partition.h>
 #include "LittleFsLayout.h"
@@ -69,12 +72,28 @@ namespace {
     /// Uses stdio rather than LittleFS's File: that one buffers what it's given and doesn't tell when
     /// writing it out fails, e.g. because the flash is full. The fsync() isn't only for the power's sake:
     /// a file whose fclose() is the first to fail stays open in esp_littlefs, and can't be replaced again.
-    bool writeFile(const std::string& path, const std::string& content) {
+    bool writeFile(const std::string& path, const void* data, const size_t size) {
         FILE* file = fopen(path.c_str(), "w");
         if (!file) return false;
-        const bool written = fwrite(content.data(), 1, content.size(), file) == content.size()
+        const bool written = fwrite(data, 1, size, file) == size
             && fflush(file) == 0 && fsync(fileno(file)) == 0;
         return fclose(file) == 0 && written;
+    }
+
+    bool replaceFile(const char* path, const void* data, const size_t size) {
+        const std::string target = std::string(MountPoint) + path;
+        const std::string temporary = target + ".tmp";
+
+        std::lock_guard lock(mutex);
+        if (!Storage::isUsable(current)) {
+            LOGF("Storage: %s, %s not saved\n", Storage::statusName(), path);
+            return false;
+        }
+        // LittleFS renames over an existing file in one step, so there's always a complete one
+        if (writeFile(temporary, data, size) && rename(temporary.c_str(), target.c_str()) == 0) return true;
+        LOGF("Storage: failed to save %s: %s\n", path, strerror(errno));
+        ::remove(temporary.c_str());
+        return false;
     }
 }
 
@@ -139,19 +158,55 @@ namespace Storage {
         }
         std::string json;
         serializeJson(doc, json);
-        const std::string target = std::string(MountPoint) + path;
-        const std::string temporary = target + ".tmp";
+        return replaceFile(path, json.data(), json.size());
+    }
 
+    uint8_t* loadFile(const char* path, const size_t maxSize, size_t& size) {
         std::lock_guard lock(mutex);
-        if (!isUsable(current)) {
-            LOGF("Storage: %s, %s not saved\n", statusName(), path);
-            return false;
+        size = 0;
+        if (!isUsable(current)) return nullptr;
+        FILE* file = fopen((std::string(MountPoint) + path).c_str(), "rb");
+        if (!file) return nullptr;
+        fseek(file, 0, SEEK_END);
+        const long length = ftell(file);
+        rewind(file);
+        const size_t wanted = length > 0 ? std::min(static_cast<size_t>(length), maxSize) : 0;
+        auto* data = wanted > 0 ? static_cast<uint8_t*>(heap_caps_malloc(wanted, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) : nullptr;
+        if (data && fread(data, 1, wanted, file) == wanted) {
+            size = wanted;
+        } else {
+            LOGF("Storage: can't read %s\n", path);
+            free(data);
+            data = nullptr;
         }
-        // LittleFS renames over an existing file in one step, so there's always a complete one
-        if (writeFile(temporary, json) && rename(temporary.c_str(), target.c_str()) == 0) return true;
-        LOGF("Storage: failed to save %s: %s\n", path, strerror(errno));
-        ::remove(temporary.c_str());
-        return false;
+        fclose(file);
+        return data;
+    }
+
+    bool saveFile(const char* path, const uint8_t* data, const size_t size) {
+        return replaceFile(path, data, size);
+    }
+
+    void removeFile(const char* path) {
+        std::lock_guard lock(mutex);
+        if (isUsable(current)) ::remove((std::string(MountPoint) + path).c_str());
+    }
+
+    std::vector<std::string> listFiles(const char* prefix) {
+        std::lock_guard lock(mutex);
+        std::vector<std::string> files;
+        DIR* folder = isUsable(current) ? opendir(MountPoint) : nullptr;
+        if (!folder) return files;
+        while (const dirent* entry = readdir(folder)) {
+            if (strncmp(entry->d_name, prefix, strlen(prefix)) == 0) files.push_back(std::string("/") + entry->d_name);
+        }
+        closedir(folder);
+        return files;
+    }
+
+    size_t freeBytes() {
+        std::lock_guard lock(mutex);
+        return isUsable(current) ? LittleFS.totalBytes() - LittleFS.usedBytes() : 0;
     }
 
     void close() {

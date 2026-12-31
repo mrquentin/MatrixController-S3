@@ -1,0 +1,61 @@
+# Publishes the apps in apps/ to the catalog branch, where controllers look for them (Apps → Get apps). Runs
+# when they change on main, apart from firmware releases. Only versions that aren't published yet are added:
+# raise the version in an app's app.json to publish it.
+name: Apps
+
+on:
+  push:
+    branches: [main]
+    paths: [apps/**, sdk/**, .github/workflows/apps.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: apps
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - id: emscripten
+        run: echo "version=$(cat simulator/emscripten-version)" >> "$GITHUB_OUTPUT"
+      - uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ steps.emscripten.outputs.version }}
+          actions-cache-folder: emsdk-cache
+          cache-key: emsdk-${{ steps.emscripten.outputs.version }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # sdk/build.py gets ArduinoJson from PlatformIO
+      - run: pip install platformio
+      # The same as pull requests are checked with, so that a broken app isn't published
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --prefix ui
+      - run: npm run simulator:test
+      - name: Get the catalog
+        run: |
+          if git ls-remote --exit-code --heads origin catalog; then
+            git fetch --depth 1 origin catalog
+            git worktree add catalog FETCH_HEAD
+            git -C catalog switch -C catalog
+          else
+            git worktree add --orphan -b catalog catalog
+          fi
+      - name: Publish
+        run: |
+          python sdk/catalog.py apps/dist catalog | tee message.txt
+          git -C catalog add --all
+          if git -C catalog diff --cached --quiet; then exit; fi
+          git -C catalog -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "$(tail -n 1 message.txt)"
+          git -C catalog push origin catalog

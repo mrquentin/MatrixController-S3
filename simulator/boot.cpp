@@ -19,16 +19,25 @@ namespace {
     /// Stands in for the firmware's AppManager, to tell when it would draw its first app. From there on
     /// the page shows the apps it already runs (main.cpp), which are the ones its settings apply to.
     struct PageApps {
-        explicit PageApps(const char*) {}
+        PageApps(const char*, const char*) {}
         void add(App&) {}
         void begin() {}
+        void allowInstalledApps() {}
         void render(IDisplay&, uint32_t) { appsDue = true; }
     };
 }
 
+/// Nothing can ask the simulated board for apps
+struct PageCatalog {
+    explicit PageCatalog(PageApps&) {}
+};
+
+#include "apps/AppCatalog.h"
 #define AppManager PageApps
+#define AppCatalog PageCatalog
 #include "../src/main.cpp"
 #undef AppManager
+#undef AppCatalog
 
 extern uint32_t elapsed;  // what millis() returns, in main.cpp
 
@@ -107,6 +116,7 @@ void esp_read_mac(uint8_t* mac, int) {
     constexpr uint8_t fake[] = {0x02, 0, 0, 0, 0x05, 0xEE};
     std::copy(std::begin(fake), std::end(fake), mac);
 }
+esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }
 uint32_t esp_random() { return 4; }  // only for a setup password, and one is saved
 
 void Log::setEnabled(bool) {}
@@ -119,6 +129,7 @@ void addWebUiRoutes(AsyncWebServer&) {}
 void addSystemRoutes(AsyncWebServer&, SystemManager&, Config&, const AutoOrientation&, const FrameStats&) {}
 void addMirrorRoutes(AsyncWebServer&, FrameMirror&) {}
 void addAppRoutes(AsyncWebServer&, PageApps&) {}
+void addAppStoreRoutes(AsyncWebServer&, PageApps&, PageCatalog&, const FirmwareUpdate&) {}
 void addWifiRoutes(AsyncWebServer&, SystemManager&) {}
 void addUpdateRoutes(AsyncWebServer&, FirmwareUpdate&, NetworkUpload&, ReleaseUpdate&) {}
 NetworkUpload::NetworkUpload(FirmwareUpdate& update) : _update(update) {}

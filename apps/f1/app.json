@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "description": "Live F1 timing from MultiViewer on a computer in your network",
+  "icon": "flag",
+  "tint": "#ff3b30",
+  "lan": "host"
+}

@@ -1,5 +1,5 @@
 #include <unity.h>
-#include "apps/RunSchedule.h"
+#include "matrix/RunSchedule.h"
 
 void setUp() {}
 void tearDown() {}

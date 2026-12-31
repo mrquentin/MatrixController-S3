@@ -1,5 +1,5 @@
 #include <unity.h>
-#include "apps/F1Timing.h"
+#include "F1Timing.h"
 
 void setUp() {}
 void tearDown() {}
@@ -72,25 +72,32 @@ void test_current_flag() {
     }
 }
 
+/// The message as it comes in an answer
+static void applyPitMessage(const char* message, F1::LiveState& state) {
+    JsonDocument doc;
+    doc.set(message);
+    F1::applyPitMessage(Json(doc.as<JsonVariantConst>()), state);
+}
+
 void test_pit_messages() {
     F1::LiveState state;
-    F1::applyPitMessage("PIT EXIT CLOSED", state);
+    applyPitMessage("PIT EXIT CLOSED", state);
     TEST_ASSERT_EQUAL(F1::PitLane::ExitClosed, F1::pitLane(state));
     // Announcements change nothing
-    F1::applyPitMessage("PIT EXIT WILL OPEN AT 15:10", state);
+    applyPitMessage("PIT EXIT WILL OPEN AT 15:10", state);
     TEST_ASSERT_EQUAL(F1::PitLane::ExitClosed, F1::pitLane(state));
-    F1::applyPitMessage("PIT ENTRY CLOSED", state);
+    applyPitMessage("PIT ENTRY CLOSED", state);
     TEST_ASSERT_EQUAL(F1::PitLane::Closed, F1::pitLane(state));
-    F1::applyPitMessage("GREEN LIGHT - PIT EXIT OPEN", state);
+    applyPitMessage("GREEN LIGHT - PIT EXIT OPEN", state);
     TEST_ASSERT_EQUAL(F1::PitLane::EntryClosed, F1::pitLane(state));
-    F1::applyPitMessage("PIT ENTRY OPEN", state);
+    applyPitMessage("PIT ENTRY OPEN", state);
     TEST_ASSERT_EQUAL(F1::PitLane::Open, F1::pitLane(state));
-    F1::applyPitMessage("PIT LANE CLOSED", state);
+    applyPitMessage("PIT LANE CLOSED", state);
     TEST_ASSERT_EQUAL(F1::PitLane::Closed, F1::pitLane(state));
-    F1::applyPitMessage("PIT LANE OPEN", state);
+    applyPitMessage("PIT LANE OPEN", state);
     TEST_ASSERT_EQUAL(F1::PitLane::Open, F1::pitLane(state));
     // Unrelated messages mentioning the pits
-    F1::applyPitMessage("CAR 4 (NOR) TIME 1:15.123 DELETED - PIT EXIT LINE CROSSED", state);
+    applyPitMessage("CAR 4 (NOR) TIME 1:15.123 DELETED - PIT EXIT LINE CROSSED", state);
     TEST_ASSERT_EQUAL(F1::PitLane::Open, F1::pitLane(state));
 }
 
@@ -124,7 +131,7 @@ void test_parse_pit_messages() {
         ]}
     }})");
     F1::LiveState state;
-    TEST_ASSERT_TRUE(F1::parseLiveState(doc.as<JsonObjectConst>(), 0, 0, state));
+    TEST_ASSERT_TRUE(F1::parseLiveState(Json(doc.as<JsonVariantConst>()), 0, 0, state));
     TEST_ASSERT_EQUAL(F1::PitLane::EntryClosed, F1::pitLane(state));
 }
 

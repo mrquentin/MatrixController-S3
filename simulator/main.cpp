@@ -5,10 +5,6 @@
 #include <optional>
 #include "apps/AppManager.h"
 #include "apps/ClockApp.h"
-#include "apps/CountdownApp.h"
-#include "apps/TextApp.h"
-#include "apps/F1App.h"
-#include "apps/WeatherApp.h"
 #include "display/DisplayConfig.h"
 #include "faults.h"
 #include "net/HttpJson.h"
@@ -33,12 +29,8 @@ namespace {
 
     constexpr auto path = "/apps.json";
     constexpr auto file = "/littlefs/apps.json";  // where Storage.cpp puts it
-    AppManager apps(path);
+    AppManager apps(path, "/installed.json");
     ClockApp clockApp;
-    CountdownApp countdown;
-    WeatherApp weather;
-    F1App race;
-    TextApp message;
     int64_t epoch;
     int condition, flag;
     std::optional<int> temperature;  // in °C, instead of the one that goes with the weather
@@ -50,11 +42,14 @@ namespace {
     /// here: the page keeps the apps it runs
     bool failed(const AppManager::Result result) {
         if (result == AppManager::Result::Ok) return false;
-        error = result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost when this page is reloaded"
+        error = result == AppManager::Result::Failed ? "The app has stopped"
+              : result == AppManager::Result::NotSaved ? "Applied, but couldn't be saved: it's lost when this page is reloaded"
                                                        : "unknown app";
         return true;
     }
 }
+
+void refreshApp(const char* id) { apps.refresh(id); }
 
 uint32_t elapsed;  // boot.cpp moves it too, in a restarted board's own instance
 uint32_t millis() { return elapsed; }
@@ -66,8 +61,6 @@ extern "C" time_t __wrap_time(time_t* dest) {
     return now;
 }
 void Log::printf(const char*, ...) {}
-
-String urlEncode(const char* text) { return text; }
 
 int fetchJson(const String& url, JsonDocument& doc, const JsonDocument*, const HttpOptions& options) {
     int status;
@@ -102,11 +95,8 @@ extern "C" {
         Storage::begin();
         std::ofstream(file) << saved;
         apps.add(clockApp);
-        apps.add(countdown);
-        apps.add(weather);
-        apps.add(race);
-        apps.add(message);
         apps.begin();
+        apps.allowInstalledApps();
     }
 
     EMSCRIPTEN_KEEPALIVE const char* requestApps(const char* action, const char* body) {
@@ -132,11 +122,18 @@ extern "C" {
     /// For shot.mjs: extreme temperatures take more room on the panel than the usual ones
     EMSCRIPTEN_KEEPALIVE void setTemperature(int celsius) {
         temperature = celsius;
-        refreshTask("weather");
+        apps.refresh("weather");
     }
 
     /// Why requestApps last returned nullptr
     EMSCRIPTEN_KEEPALIVE const char* requestError() { return error; }
+
+    /// Installs, removes and rolls back packages like src/apps/AppStoreRoutes.cpp. Returns why it failed, or nullptr
+    EMSCRIPTEN_KEEPALIVE const char* installApp(const uint8_t* package, int size, const char* source) {
+        return apps.install(package, size, source);
+    }
+    EMSCRIPTEN_KEEPALIVE const char* removeApp(const char* id, bool withSettings) { return apps.remove(id, withSettings); }
+    EMSCRIPTEN_KEEPALIVE const char* rollBackApp(const char* id) { return apps.rollBack(id); }
 
     /// The saved settings, whatever a storage fault left of them: what the board starts with next time
     EMSCRIPTEN_KEEPALIVE const char* savedApps() {
@@ -149,12 +146,15 @@ extern "C" {
         elapsed = ms;
         epoch = static_cast<int64_t>(wallTime);
         // New sample data shows right away, but only refreshes the app that uses it
-        if (condition != code) refreshTask("weather");
-        if (flag != status || closed != pit) refreshTask("f1");
+        if (condition != code) apps.refresh("weather");
+        if (flag != status || closed != pit) apps.refresh("f1");
         condition = code;
         flag = status;
         closed = pit;
+        // On the board the network answers between two frames. Here all it has to say comes before the next one
         runTasks();
+        apps.step(ms);
+        do runTasks(); while (apps.step(ms));
         apps.render(panel, ms);
         return panel.pixels;
     }

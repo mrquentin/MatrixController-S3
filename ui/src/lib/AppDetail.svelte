@@ -12,13 +12,16 @@
     import SaveBar from "$lib/SaveBar.svelte";
     import Icon from "$lib/Icon.svelte";
     import BackButton from "$lib/BackButton.svelte";
+    import AppPackageInfo from "$lib/AppPackageInfo.svelte";
 
     // Form generated from the app's schema, so new firmware apps need no UI code
-    let { app, active, failure, onRetry, onActivate, onBack }: {
+    let { app, active, failure, manage, onRetry, onActivate, onBack }: {
         app: AppInfo,
         active: boolean,
         // Why showing the app on the panel or loading the apps failed
         failure: Failure | null,
+        // Whether the app can be updated and removed here
+        manage: boolean,
         onRetry?: () => void,
         onActivate: () => void,
         onBack: () => void
@@ -71,6 +74,10 @@
 <div class="grid gap-8">
 
     {#if failure}<Alert {...failure} onAction={onRetry}/>{/if}
+    {#if app.package?.problem}
+        <Alert title="{app.name} has stopped" message="{app.package.problem}. {app.package.source ? 'If it keeps happening, look for an update or remove it.' : ''}"
+               action="Start it again" onAction={onActivate}/>
+    {/if}
 
     <div class="grouped">
         {#if active}
@@ -175,6 +182,10 @@
         <SaveBar {form} valid={errors.length === 0} onSave={save}/>
     {:else}
         <p class="section-footer -mt-6">This app has no settings.</p>
+    {/if}
+
+    {#if manage && app.package}
+        <AppPackageInfo {app} info={app.package} {onBack}/>
     {/if}
 
 </div>
