@@ -24,6 +24,21 @@
    "id": "f1",
    "versions": [
     {
+     "version": "1.1.0",
+     "api": "1.0",
+     "path": "f1/1.1.0.tar",
+     "size": 133120,
+     "sha256": "b45c1f5ec308c4c9f4e4dc02c486742b996afdc82b75173e5b56afcb2804e387",
+     "permissions": {
+      "hosts": [
+       "api.openf1.org",
+       "api.jolpi.ca",
+       "api.open-meteo.com"
+      ],
+      "lan": "host"
+     }
+    },
+    {
      "version": "1.0.0",
      "api": "1.0",
      "path": "f1/1.0.0.tar",
@@ -36,7 +51,7 @@
     }
    ],
    "name": "F1",
-   "description": "Live F1 timing from MultiViewer on a computer in your network",
+   "description": "Live F1 timing from MultiViewer on your network, and standings and a countdown between races",
    "icon": "flag",
    "tint": "#ff3b30"
   },
