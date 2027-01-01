@@ -48,10 +48,16 @@ public:
     [[nodiscard]] FrameMirror& mirror() { return _mirror; }
 
 private:
+    /// The driver shows a new frame only once it's through with the one before, and doesn't say when. Drawing
+    /// earlier would change a picture that is still on the panel, which shows as a flicker.
+    void waitForSwap();
+
     std::unique_ptr<MatrixPanel_I2S_DMA> _panel;
     FrameMirror _mirror;
     DisplayConfig _config;
     Orientation _orientation = Orientation::Upright;
+    bool _swapping = false;
+    uint32_t _presentedMs = 0;
 };
 
 #endif

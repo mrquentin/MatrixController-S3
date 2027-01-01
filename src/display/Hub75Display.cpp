@@ -85,6 +85,7 @@ uint16_t Hub75Display::height() const {
 
 void Hub75Display::setPixel(const int16_t x, const int16_t y, const Color color) {
     if (!_panel || x < 0 || y < 0 || x >= PanelWidth || y >= PanelHeight) return;
+    if (_swapping) waitForSwap();
     _mirror.setPixel(x, y, color);
     if (_orientation == Orientation::UpsideDown) {
         _panel->drawPixelRGB888(PanelWidth - 1 - x, PanelHeight - 1 - y, color.r, color.g, color.b);
@@ -95,6 +96,7 @@ void Hub75Display::setPixel(const int16_t x, const int16_t y, const Color color)
 
 void Hub75Display::fill(const Color color) {
     if (!_panel) return;
+    if (_swapping) waitForSwap();
     _mirror.fill(color);
     _panel->fillScreenRGB888(color.r, color.g, color.b);
 }
@@ -105,6 +107,7 @@ void Hub75Display::fillRect(const int16_t x, const int16_t y, const int16_t w, c
     // The driver's fast rect fill doesn't handle empty or off-screen rects
     const Span span = clip(x, y, w, h);
     if (span.empty()) return;
+    if (_swapping) waitForSwap();
     _mirror.fillRect(span.x0, span.y0, span.x1, span.y1, color);
 
     const int32_t left = _orientation == Orientation::UpsideDown ? PanelWidth - span.x1 : span.x0;
@@ -127,5 +130,14 @@ void Hub75Display::present() {
     if (!_panel) return;
     // Ignored by the driver when double buffering is off
     _panel->flipDMABuffer();
-    _mirror.present(millis());
+    _presentedMs = millis();
+    _swapping = _config.doubleBuffer && _panel->calculated_refresh_rate > 0;
+    _mirror.present(_presentedMs);
+}
+
+void Hub75Display::waitForSwap() {
+    _swapping = false;
+    // One whole refresh, rounded up, and one more as millis() may have been about to change
+    const uint32_t refreshMs = 1000 / _panel->calculated_refresh_rate + 2;
+    while (millis() - _presentedMs < refreshMs) delay(1);
 }
