@@ -1,0 +1,87 @@
+{
+ "apps": [
+  {
+   "id": "countdown",
+   "versions": [
+    {
+     "version": "1.0.0",
+     "api": "1.0",
+     "path": "countdown/1.0.0.tar",
+     "size": 68096,
+     "sha256": "c90c0e449e0da4817c689ccabb48c09ef676c2809b78e201320625ff5fd37ec9",
+     "permissions": {
+      "hosts": [],
+      "lan": ""
+     }
+    }
+   ],
+   "name": "Countdown",
+   "description": "Counts down to New Year, or to a date of your choice, and ends in fireworks",
+   "icon": "hourglass",
+   "tint": "#af52de"
+  },
+  {
+   "id": "f1",
+   "versions": [
+    {
+     "version": "1.0.0",
+     "api": "1.0",
+     "path": "f1/1.0.0.tar",
+     "size": 69120,
+     "sha256": "b78314c4fc1b726546b678bb74a467c1a98be04c6e954df4a8ff04b370412609",
+     "permissions": {
+      "hosts": [],
+      "lan": "host"
+     }
+    }
+   ],
+   "name": "F1",
+   "description": "Live F1 timing from MultiViewer on a computer in your network",
+   "icon": "flag",
+   "tint": "#ff3b30"
+  },
+  {
+   "id": "text",
+   "versions": [
+    {
+     "version": "1.0.0",
+     "api": "1.0",
+     "path": "text/1.0.0.tar",
+     "size": 33280,
+     "sha256": "b730fe3b8c876a6b2d909d145adc4788c085fdc6c5cb3426fc4b2370c648c195",
+     "permissions": {
+      "hosts": [],
+      "lan": ""
+     }
+    }
+   ],
+   "name": "Text",
+   "description": "Scrolls a message across the panel",
+   "icon": "text",
+   "tint": "#007aff"
+  },
+  {
+   "id": "weather",
+   "versions": [
+    {
+     "version": "1.0.0",
+     "api": "1.0",
+     "path": "weather/1.0.0.tar",
+     "size": 44544,
+     "sha256": "0b8c881f10ffebf068f81c21cc23d03fc14075c0bf6c2316f4db2465bb737e32",
+     "permissions": {
+      "hosts": [
+       "api.open-meteo.com",
+       "geocoding-api.open-meteo.com"
+      ],
+      "lan": ""
+     }
+    }
+   ],
+   "name": "Weather",
+   "description": "Current weather and the high and low of the day, from Open-Meteo",
+   "icon": "cloud",
+   "tint": "#32ade6"
+  }
+ ]
+}
