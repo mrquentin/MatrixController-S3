@@ -20,6 +20,7 @@
 #include "display/TestPattern.h"
 #include "display/Text.h"
 #include "net/Hostname.h"
+#include "net/TlsMemory.h"
 #include "net/WifiRoutes.h"
 #include "net/WifiSetup.h"
 #include "net/WifiStore.h"
@@ -139,6 +140,7 @@ namespace {
 void setup() {
     Serial.begin(115200);
     LOGF("Booted\n");
+    TlsMemory::usePsram();
 
     Storage::begin();
     config.load();
