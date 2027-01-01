@@ -120,6 +120,7 @@ esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }
 uint32_t esp_random() { return 4; }  // only for a setup password, and one is saved
 
 void Log::setEnabled(bool) {}
+void TlsMemory::usePsram() {}
 void SystemClock::begin(const std::string&) {}
 void SystemClock::setTimezone(const std::string&) {}
 
