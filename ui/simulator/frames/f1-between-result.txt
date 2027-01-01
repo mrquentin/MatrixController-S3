@@ -1,0 +1,83 @@
+. #000000
+A #ffffff
+B #e10014
+C #78beff
+D #5a6eaa
+E #00002d
+F #ff8000
+G #aaaab4
+H #009632
+I #e6e6e6
+J #00dc5a
+K #1868db
+L #ff3c3c
+M #0028be
+N #e8002d
+O #229971
+P #27f4d2
+Q #ffcd00
+
+.AAAA..AAAAA..AAAA.A...A.A.....AAAAA............................................................................A.........AAAAA.
+.A...A.A.....A.....A...A.A.......A.............................................................................AA.........A.....
+.A...A.A.....A.....A...A.A.......A..............................................................................A.........AAAA..
+.AAAA..AAAA...AAA..A...A.A.......A..............................................................................A...AAAAA.....A.
+.A.A...A.........A.A...A.A.......A..............................................................................A.............A.
+.A..A..A.........A.A...A.A.......A..............................................................................A.........A...A.
+.A...A.AAAAA.AAAA...AAA..AAAAA...A.............................................................................AAA.........AAA..
+................................................................................................................................
+BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB
+................................................................................................................................
+.C..C..CC..C..C..CC...CCC..CC........CCC.CCC................................................................CCC...CC...CCC.CCCC.
+.CCCC.C..C.CC.C.C..C.C....C..C......C....C..C...............................................................C..C.C..C.C....C....
+.CCCC.C..C.C.CC.CCCC.C....C..C......C.CC.CCC................................................................CCC..CCCC.C....CCC..
+.C..C.C..C.C..C.C..C.C....C..C......C..C.C..................................................................C.C..C..C.C....C....
+.C..C..CC..C..C.C..C..CCC..CC........CCC.C..................................................................C..C.C..C..CCC.CCCC.
+................................................................................................................................
+......DDD.......DDD..DDD..DDD..D..D.DDDD.DDD............D............DDD..DD..DDD................................DDD..DDD...DDD.
+......D..D......D..D.D..D..D...D..D.D....D..D....D.....D............D....D..D.D..D...............................D..D..D...D....
+......DDD.......D..D.DDD...D...D..D.DDD..DDD....DDD....D..DDD.......D.DD.DDDD.DDD................................DDD...D....DD..
+......D.........D..D.D.D...D....DD..D....D.D.....D....D.............D..D.D..D.D..................................D.....D......D.
+......D.........DDD..D..D.DDD...DD..DDDD.D..D........D...............DDD.D..D.D..................................D.....D...DDD..
+................................................................................................................................
+EEEEEEEEEEEEFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+EEEEEEEGEEEEFFEEHHHIIIBBBEEEAAEEAEEEEAAAAEEEEEEEEEJEEJEEEEEEEEEAEEAEAAAEEAEEAEAEEAEAAAAEAAAEEEEEEEEEEEEEEEEEEEEEEEEEEEAAAEEAAAAE
+EEEEEEGGEEEEFFEEHHHIIIBBBEEAEEAEAEEEEAEEEEEEEEJEEEJEEJEEEEEEEEEAEEAEEAEEEAAEAEAAEAEAEEEEAEEAEEEEEEEEEEEEEEEEEEEEEEEEEEEEEAEAEEEE
+EEEEEEEGEEEEFFEEHHHIIIBBBEEAAAAEAEEEEAAAEEEEEJJJEEJJJJEEEEEEEEEAAAAEEAEEEAEAAEAEAAEAAAEEAAAEEEEEEEEEEEEEEEEEEEEEEEEEEEEAAEEAAAEE
+EEEEEEEGEEEEFFEEHHHIIIBBBEEAEEAEAEEEEAEEEEEEEEJEEEEEEJEEEEEEEEEAAAAEEAEEEAEEAEAEEAEAEEEEAEAEEEEEEEEEEEEEEEEEEEEEEEEEEEAEEEEEEEAE
+EEEEEEGGGEEEFFEEHHHIIIBBBEEAEEAEAAAAEAEEEEEEEEEEEEEEEJEEEEEEEEEAEEAEAAAEEAEEAEAEEAEAAAAEAEEAEEEEEEEEEEEEEEEEEEEEEEEEEEAAAAEAAAEE
+EEEEEEEEEEEEFFEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+............KK..................................................................................................................
+......GGG...KK..BBBBBBBBB..AAA..AAA..A..A..........L.................A.........AA..AAAA.AAA............................A....AA..
+.........G..KK..BBBBBBBBB..A..A.A..A.A..A.........LL............A...AA........A.......A....A..........................AA...A..A.
+.......GG...KK..IIIIIIIII..AAA..AAA..A..A....LLL...L...........AAA...A........AAA....A...AA............................A....AA..
+......G.....KK..MMMMMMMMM..A..A.A.A...AA...........L............A....A........A..A..A...A..............................A...A..A.
+......GGGG..KK..MMMMMMMMM..AAA..A..A..AA..........LLL...............AAA...A....AA...A...AAAA..........................AAA...AA..
+............KK..................................................................................................................
+EEEEEEEEEEEENNEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+EEEEEEGGGEEENNEEBMMIBIMMBEEEAAAEAEEAEEAAEEEEEEEEEEELEEEEEEEEEEEEEEEEAEEAEEEEEEEAAEEEAAEEEAAEEEEEEEEEEEEEEEEEEEEEEEEEEEEAEEEAAAAE
+EEEEEEEEEGEENNEEMBMIBIMBMEEAEEEEAEEAEAEEAEEEEEEEEELLEEEEEEEEEEEEAEEEAEEAEEEEEEAEEAEAEEAEAEEEEEEEEEEEEEEEEEEEEEEEEEEEEEAAEEEAEEEE
+EEEEEEEGGEEENNEEBBBBBBBBBEEAEEEEAAAAEAAAAEEEELLLEEELEEEEEEEEEEEAAAEEAAAAEEEEEEAEEAEAEEAEAAAEEEEEEEEEEEEEEEEEEEEEEEEEEEEAEEEAAAEE
+EEEEEEEEEGEENNEEMBMIBIMBMEEAEEEEAEEAEAEEAEEEEEEEEEELEEEEEEEEEEEEAEEEEEEAEEEEEEAEEAEAEEAEAEEAEEEEEEEEEEEEEEEEEEEEEEEEEEEAEEEEEEAE
+EEEEEEGGGEEENNEEBMMIBIMMBEEEAAAEAEEAEAEEAEEEEEEEEELLLEEEEEEEEEEEEEEEEEEAEEAEEEEAAEEEAAEEEAAEEEEEEEEEEEEEEEEEEEEEEEEEEEAAAEEAAAEE
+EEEEEEEEEEEENNEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+............OO..................................................................................................................
+......G..G..OO..BBBBBBBBB..AAA..AAAA.A.............L.................A....AA.......AAAA..AA..AAAA......................A...AAA..
+......G..G..OO..BBBBBBBBB..A..A.A....A............LL............A...AA...A..A.........A.A..A....A.....................AA......A.
+......GGGG..OO..BBBBBBBBB..A..A.AAA..A.......LLL...L...........AAA...A...A..A........A..A..A...A.......................A....AA..
+.........G..OO..IIIIIIIII..A..A.A....A.............L............A....A...A..A.......A...A..A..A........................A...A....
+.........G..OO..IIIIIIIII..AAA..AAAA.AAAA.........LLL...............AAA...AA...A....A....AA...A.......................AAA..AAAA.
+............OO..................................................................................................................
+EEEEEEEEEEEEPPEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+EEEEEEGGGGEEPPEEBBBBBBBBBEEAAAAEEAAAEAEEAEEEEEEEEEJJJEEEEEEEEEEEEEEEEAEEEEAEEEEEEEEAAAAEAAAAEEAAEEEEEEEEEEEEEEEEEEEEEEEAEEEEAAEE
+EEEEEEGEEEEEPPEEQQQQQQQQQEEAEEEEAEEEEAEEAEEEEEJEEEEEEJEEEEEEEEEEAEEEAAEEEAAEEEEEEEEEEEAEEEEAEAEEAEEEEEEEEEEEEEEEEEEEEEAAEEEAEEAE
+EEEEEEGGGEEEPPEEQQBQQQQQQEEAAAEEAEEEEAAAAEEEEJJJEEEJJEEEEEEEEEEAAAEEEAEEEEAEEEEEEEEEEAEEEEAEEEAAEEEEEEEEEEEEEEEEEEEEEEEAEEEAEEAE
+EEEEEEEEEGEEPPEEQQQQQQQQQEEAEEEEAEEEEAEEAEEEEEJEEEEEEJEEEEEEEEEEAEEEEAEEEEAEEEEEEEEEAEEEEAEEEAEEAEEEEEEEEEEEEEEEEEEEEEEAEEEAEEAE
+EEEEEEGGGEEEPPEEBBBBBBBBBEEAAAAEEAAAEAEEAEEEEEEEEEJJJEEEEEEEEEEEEEEEAAAEEAAAEEEAEEEEAEEEEAEEEEAAEEEEEEEEEEEEEEEEEEEEEEAAAEEEAAEE
+EEEEEEEEEEEEPPEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
+D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.D.
+................................................................................................................................
+.C..C.CCCC.C..C.CCC.......CCCC.CCC...C.............................................CCCC.CCC..CCC........C...CCC.......CCC...CC..
+.CC.C.C....C..C..C........C....C..C.CC.............................................C....C..C..C........CC......C..C......C.C..C.
+.C.CC.CCC...CC...C........CCC..CCC...C.............................................CCC..CCC...C.........C....CC........CC..C..C.
+.C..C.C....C..C..C........C....C.....C.............................................C....C.C...C.........C......C..C......C.C..C.
+.C..C.CCCC.C..C..C........C....C....CCC............................................C....C..C.CCC.......CCC..CCC.......CCC...CC..

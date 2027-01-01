@@ -18,6 +18,8 @@
 /// until the callback that got it returns. To keep something, copy it: std::string name = data["name"].text();
 class Json {
 public:
+    /// Null
+    Json() = default;
     [[nodiscard]] bool isNull() const;
     explicit operator bool() const { return !isNull(); }
 
@@ -49,7 +51,7 @@ public:
     explicit Json(const int32_t node) : _node(node) {}
 
 private:
-    int32_t _node;
+    int32_t _node = 0;
 #else
     /// For unit tests of apps on a computer
     Json(const JsonVariantConst value) : _value(value) {}

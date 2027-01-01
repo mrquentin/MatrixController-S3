@@ -27,7 +27,7 @@ namespace {
     /// Left free for settings, and for LittleFS to work with
     constexpr size_t ReservedStorage = 512 * 1024;
     /// What loading an app and the live view need at most. Apps that aren't shown make room for it
-    constexpr size_t WantedMemory = 700 * 1024;
+    constexpr size_t WantedMemory = 1000 * 1024;
 
     constexpr int MaxFailures = 3;
     constexpr int MaxCrashes = 2;

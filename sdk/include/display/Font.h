@@ -24,6 +24,8 @@ struct Font {
 namespace Fonts {
     /// Classic 5x7 font, printable ASCII (space to ~). 6 px per character, 7 px tall.
     extern const Font Font5x7;
+    /// Small font for tables: digits, punctuation and capitals only (space to Z). 5 px per character, 5 px tall.
+    extern const Font Font4x5;
 }
 
 #endif

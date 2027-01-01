@@ -3,7 +3,7 @@ import createMatrix from './generated/matrix.mjs'
 
 export const WIDTH = 128
 export const HEIGHT = 64
-export const BAND_TOP = HEIGHT - 14 // the F1 app's flag and pit lane messages
+export const BAND_TOP = HEIGHT - 7 // the F1 app's flag and pit lane messages
 const SETTINGS = {weather: {city: 'Montreal'}, f1: {host: 'simulator'}}
 
 export const FLAGS = {green: 1, yellow: 2, safetyCar: 4, red: 5, virtualSafetyCar: 6, vscEnding: 7}

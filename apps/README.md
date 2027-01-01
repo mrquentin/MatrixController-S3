@@ -46,7 +46,7 @@ What an app can use is in `sdk/include/`:
 | | |
 |---|---|
 | `apps/App.h`, `apps/AppSettings.h` | the app and its settings, from which the web UI makes a form |
-| `display/` | text, scrolling text, shapes and pixels. The panel has 128 × 64 |
+| `display/` | text in two sizes of font, scrolling text, shapes and pixels. The panel has 128 × 64 |
 | `matrix/Clock.h` | time, also local time. `time()`, `localtime()` and `mktime()` don't work |
 | `matrix/Http.h`, `matrix/Json.h` | web requests. They never wait: the answer comes to a callback |
 | `matrix/PeriodicJob.h` | fetching something again and again |

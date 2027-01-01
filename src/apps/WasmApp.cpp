@@ -25,8 +25,8 @@ namespace {
     constexpr size_t MaxResult = 16 * 1024;
     constexpr size_t MaxValues = 8000;
 
-    // How much a call may do. Counted in WebAssembly instructions, so the same everywhere. Far more than
-    // the apps need: drawing takes them up to 30 thousand, an F1 answer with 500 messages 150 thousand
+    // How much a call may do. Counted in WebAssembly instructions, so the same everywhere. At least
+    // twice what the apps need: drawing takes them under 250 thousand, an F1 answer with 500 messages under 750
     constexpr int DrawInstructions = 500'000;
     constexpr int WorkInstructions = 1'500'000;
     /// Also for calls that spend their time in the firmware, which doesn't count as instructions

@@ -121,14 +121,33 @@ MATRIX_EXPORT(app_render) void appRender(const uint32_t nowMs) {
 // ---- Drawing: the controller has fast versions of these. There is only one display to draw on ----
 
 namespace Fonts {
-    // The controller has the glyphs, apps only need the sizes
+    // The controller has these glyphs, apps only need the sizes. Font4x5 is drawn here instead (drawText)
     const Font Font5x7{5, 7, 1, ' ', '~', nullptr};
+}
+
+namespace {
+    /// For fonts that the controller doesn't have. Looks the same as its drawText().
+    void drawGlyphs(int32_t x, const int32_t y, const std::string_view text, const Color color, const Font& font,
+                    const int32_t scale) {
+        for (const char c : text) {
+            const uint8_t* glyph = font.columns + ((c >= font.first && c <= font.last ? c : '?') - font.first) * font.glyphWidth;
+            for (int32_t column = 0; column < font.glyphWidth; ++column) {
+                // The pixels below each other at once, for fewer calls
+                for (int32_t from = 0, to; from < font.glyphHeight; from = to + 1) {
+                    for (to = from; to < font.glyphHeight && (glyph[column] & (1 << to));) ++to;
+                    if (to > from) hostFillRect(x + column * scale, y + from * scale, scale, (to - from) * scale, color.toHex());
+                }
+            }
+            x += font.advance() * scale;
+        }
+    }
 }
 
 int32_t drawText(IDisplay&, const int32_t x, const int32_t y, const std::string_view text, const Color color,
                  const Font& font, uint8_t scale) {
     if (scale == 0) scale = 1;
-    hostDrawText(x, y, text.data(), text.size(), color.toHex(), scale);
+    if (font.columns) drawGlyphs(x, y, text, color, font, scale);
+    else hostDrawText(x, y, text.data(), text.size(), color.toHex(), scale);
     return x + static_cast<int32_t>(text.size()) * font.advance() * scale;
 }
 

@@ -1,7 +1,8 @@
 {
-  "version": "1.0.0",
-  "description": "Live F1 timing from MultiViewer on a computer in your network",
+  "version": "1.1.0",
+  "description": "Live F1 timing from MultiViewer on your network, and standings and a countdown between races",
   "icon": "flag",
   "tint": "#ff3b30",
+  "hosts": ["api.openf1.org", "api.jolpi.ca", "api.open-meteo.com"],
   "lan": "host"
 }
