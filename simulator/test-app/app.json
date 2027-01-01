@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "description": "Misbehaves on request, for the tests",
+  "hosts": ["api.open-meteo.com"],
+  "lan": "host"
+}

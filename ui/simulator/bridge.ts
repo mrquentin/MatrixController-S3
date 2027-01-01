@@ -3,6 +3,8 @@ import {ENDPOINTS} from '$lib/config'
 import {ledPanel} from '$lib/led'
 import type {AppsState} from '$lib/interfaces'
 import type {ApiResponse} from '../src/lib/api'
+// The library expects it here as well, see apiRequest below
+export {errorDetails} from '../src/lib/api'
 import {boardMemoryBytes, view} from './board.svelte'
 import createMatrix from './generated/matrix.mjs'
 import {player, type Recording} from './recording'

@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <ctime>
 #include "SystemClock.h"
-#include "Tasks.h"
 
 // A recorded reply for this simulated time. It stays in JS because recordings can be large.
 EM_JS_DEPS(recordedReply, "$stringToNewUTF8");
@@ -186,7 +185,7 @@ extern "C" {
         session = chosen;
         state = next;
         recording = false;
-        refreshTask("f1");
+        refreshApp("f1");
     }
 
     /// Plays Module.recordedReply(epoch) instead of a sample, from the next frame on.
@@ -194,6 +193,6 @@ extern "C" {
         remaining = timeLeft();
         ranMs = runningMs();
         recording = true;
-        refreshTask("f1");
+        refreshApp("f1");
     }
 }

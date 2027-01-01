@@ -10,13 +10,11 @@
 #include "SystemClock.h"
 #include "SystemManager.h"
 #include "SystemRoutes.h"
+#include "apps/AppCatalog.h"
 #include "apps/AppManager.h"
 #include "apps/AppRoutes.h"
+#include "apps/AppStoreRoutes.h"
 #include "apps/ClockApp.h"
-#include "apps/CountdownApp.h"
-#include "apps/F1App.h"
-#include "apps/TextApp.h"
-#include "apps/WeatherApp.h"
 #include "display/FrameStats.h"
 #include "display/Hub75Display.h"
 #include "display/TestPattern.h"
@@ -39,7 +37,8 @@ AsyncWebServer server(80);
 
 Config config("/config.json");
 SystemManager systemManager;
-AppManager appManager("/apps.json");
+AppManager appManager("/apps.json", "/installed.json");
+AppCatalog appCatalog(appManager);
 FirmwareUpdate firmwareUpdate;
 NetworkUpload networkUpload(firmwareUpdate);
 ReleaseUpdate releaseUpdate(firmwareUpdate);
@@ -49,11 +48,8 @@ Hub75Display display;
 FrameStats frameStats;
 WifiSetup wifiSetup(server, systemManager);
 
-TextApp textApp;
+// The only app that is part of the firmware. The others are packages, see apps/
 ClockApp clockApp;
-CountdownApp countdownApp;
-WeatherApp weatherApp;
-F1App f1App;
 
 // Boot: test pattern, connecting screen, then a screen with the IP address before the apps start
 constexpr uint32_t TestPatternDurationMs = 3000;
@@ -78,10 +74,6 @@ namespace {
         SystemClock::begin(settings.timezone);
 
         appManager.add(clockApp);
-        appManager.add(countdownApp);
-        appManager.add(weatherApp);
-        appManager.add(f1App);
-        appManager.add(textApp);
         appManager.begin();
 
         MDNS.begin(Hostname);
@@ -96,6 +88,8 @@ namespace {
         addWebUiRoutes(server);
         addSystemRoutes(server, systemManager, config, autoOrientation, frameStats);
         addMirrorRoutes(server, display.mirror());
+        // First, as those also match the paths below them
+        addAppStoreRoutes(server, appManager, appCatalog, firmwareUpdate);
         addAppRoutes(server, appManager);
         addWifiRoutes(server, systemManager);
         addUpdateRoutes(server, firmwareUpdate, networkUpload, releaseUpdate);
@@ -219,6 +213,7 @@ void loop() {
     }
 
     applySavedConfig();
+    if (!FirmwareUpdate::onProbation()) appManager.allowInstalledApps();
 
     static uint32_t lastFrameMs = 0;
     if (now - lastFrameMs < FrameIntervalMs) {

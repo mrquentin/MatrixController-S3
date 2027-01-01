@@ -5,7 +5,7 @@ description: This skill should be used after changing the firmware of this repos
 
 # Validate firmware changes in the simulator
 
-The simulator compiles the firmware's own C++ to WebAssembly: the apps, their settings and drawing, storage,
+The simulator compiles the firmware's own C++ to WebAssembly, and runs the app packages built from `apps/` in it: the apps, their settings and drawing, storage,
 startup, WiFi setup and orientation. Weather, F1 and the network are made up, and time is simulated. Use it to
 look at the panel and to run the tests. Never flash, update or contact a real board unless the user asks for it.
 
@@ -95,7 +95,7 @@ Some tests compare frames with `ui/simulator/frames/*.txt`, one character per LE
 
 Add a test for new behaviour or a fixed bug. Start from `ui/simulator/panel.ts` (`start()`, `frame()`,
 `picture()`), and follow the nearest existing test: `simulator.test.ts` (apps), `f1.test.ts` (sessions,
-recordings), `faults.test.ts` (network, storage), `board.test.ts` (startup, WiFi setup, orientation). `ms` alone
+recordings), `faults.test.ts` (network, storage), `packages.test.ts` (installing apps, and apps that misbehave), `board.test.ts` (startup, WiFi setup, orientation). `ms` alone
 doesn't move the clock's time: use `frame({ms: 1000, epoch: EPOCH + 1000})`.
 
 Check that the new test fails without the change: copy it into a worktree of the commit before the change (see
@@ -111,7 +111,7 @@ pio test -e native                          # unit tests in test/, needs g++
 pio run -e adafruit_matrixportal_esp32s3    # the firmware compiles; prints flash and RAM use
 ```
 
-Always run the firmware build: code can compile for the simulator and not for the board. After a change to the
+The firmware contains the packages in `apps/factory/`, not `apps/` as it is now: see `apps/README.md`. Always run the firmware build: code can compile for the simulator and not for the board. After a change to the
 web UI in `ui/src`, also run `npm --prefix ui run check` and `npm --prefix ui test`. After a change to the
 simulator's page, run `npm run simulator:build` and then `python simulator/smoke.py` on its own, as it is
 sensitive to timing.
@@ -128,7 +128,10 @@ sensitive to timing.
 - **New data from a server:** extend the made-up answers in `fetchJson()` (`simulator/main.cpp`) or
   `simulator/F1Sessions.cpp`. Otherwise the app sees that field as missing. F1 answers contain only what the
   firmware's query asks for.
-- **A new app:** add it in `initPanel()` in `simulator/main.cpp`.
+- **A new app:** a folder in `apps/` with an `app.json` is enough. If it asks a server for something, add made-up
+  answers as above.
+- **"The app uses what the controller doesn't offer":** apps can't use files, threads, `time()` or `mktime()`. See
+  `sdk/include/matrix/`.
 
 ## Report
 

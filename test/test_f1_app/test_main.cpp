@@ -2,7 +2,7 @@
 #include "../FakeDisplay.h"
 #include "../FakeNetwork.h"
 // Not in build_src_filter: it only builds with the fakes above
-#include "../../src/apps/F1App.cpp"
+#include "../../apps/f1/F1App.cpp"
 
 namespace {
     uint32_t now = 0;
@@ -15,17 +15,17 @@ namespace {
 
     /// MultiViewer answering with a race under the given TrackStatus.
     void answerWith(const int trackStatus) {
-        answerRequest = [trackStatus](const String&, JsonDocument& doc) {
+        answerRequest = [trackStatus](const std::string&, JsonDocument& doc) {
             auto timing = doc["data"]["f1LiveTimingState"].to<JsonObject>();
             timing["SessionInfo"]["Type"] = "Race";
             timing["SessionInfo"]["Name"] = "Race";
             timing["SessionStatus"]["Status"] = "Started";
             timing["TrackStatus"]["Status"] = trackStatus;
-            return HTTP_CODE_OK;
+            return Http::Ok;
         };
     }
     void answerNothing() {
-        answerRequest = [](const String&, JsonDocument&) { return -1; };
+        answerRequest = [](const std::string&, JsonDocument&) { return -1; };
     }
 
     void configure(F1App& app, const char* host) {
@@ -63,14 +63,14 @@ namespace {
         configure(app, "pc");
         app.activate();
         answerNothing();
-        PeriodicTask::latest->run();
+        PeriodicJob::latest->run();
         return render(app);
     }
 
     /// An app that showed a green flag race and was then left for awayMs.
     struct Returned {
         F1App app;
-        PeriodicTask* task = PeriodicTask::latest;
+        PeriodicJob* task = PeriodicJob::latest;
 
         explicit Returned(const uint32_t awayMs) {
             now = 100000;
@@ -85,8 +85,8 @@ namespace {
     };
 }
 
-uint32_t millis() { return now; }
-int64_t SystemClock::epochMs() { return 0; }
+uint32_t Clock::millis() { return now; }
+int64_t Clock::epochMs() { return 0; }
 
 void setUp() {}
 void tearDown() {}
@@ -130,15 +130,15 @@ void test_old_data_is_not_shown_on_return() {
 
 void test_first_question_on_return_asks_for_the_same_session() {
     Returned f1(60000);
-    answerRequest = [](const String&, JsonDocument& doc) {
+    answerRequest = [](const std::string&, JsonDocument& doc) {
         doc["data"]["f1LiveTimingState"]["SessionInfo"]["Type"] = "Qualifying";
         doc["data"]["f1LiveTimingState"]["SessionInfo"]["Name"] = "Qualifying";
-        return HTTP_CODE_OK;
+        return Http::Ok;
     };
     f1.app.activate();
     f1.task->run();
     f1.task->run();
-    const String during = lastPayload;
+    const std::string during = lastPayload;
     f1.app.deactivate();
     now += 60000;
     f1.app.activate();
@@ -147,18 +147,18 @@ void test_first_question_on_return_asks_for_the_same_session() {
     // Which is more than an app that knows nothing yet asks for
     F1App fresh;
     configure(fresh, "pc");
-    PeriodicTask::latest->run();
+    PeriodicJob::latest->run();
     TEST_ASSERT_LESS_THAN(during.size(), lastPayload.size());
 }
 
 void test_answer_from_an_earlier_activation_is_dropped() {
     Returned f1(60000);
-    answerRequest = [&](const String&, JsonDocument& doc) {
+    answerRequest = [&](const std::string&, JsonDocument& doc) {
         // The app is left and returned to while this request is underway
         f1.app.deactivate();
         f1.app.activate();
         answerWith(Red);
-        return answerRequest(String(), doc);
+        return answerRequest(std::string(), doc);
     };
     f1.app.activate();
     f1.task->run();

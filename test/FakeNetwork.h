@@ -1,46 +1,57 @@
 #pragma once
 
-#include <Arduino.h>
 #include <ArduinoJson.h>
 #include <functional>
+#include <string>
 #include <utility>
+#include "matrix/Clock.h"
+#include "matrix/Http.h"
 
-// Stands in for the apps' background task and HTTP requests, so F1App and WeatherApp run in tests.
-// Include it before the app's .cpp file: these are the real headers' include guards
-#define _PERIODICTASK_h
-#define _HTTPJSON_h
+// Stands in for the apps' background job and web requests, so F1App and WeatherApp run in tests.
+// Include it before the app's .cpp file: this is the real header's include guard
+#define _MATRIX_PERIODICJOB_h
 
 /// Runs its job when the test says so.
-class PeriodicTask {
+class PeriodicJob {
 public:
-    PeriodicTask(const char*, uint32_t, std::function<void()> job) : _job(std::move(job)) { latest = this; }
+    explicit PeriodicJob(std::function<void()> job) : _job(std::move(job)) { latest = this; }
     void setEnabled(const bool on) { enabled = on; }
     void setInterval(const uint32_t ms) { interval = ms; }
     void runNow() {}
-    void run() const { _job(); }
+    void done() { running = false; }
+    void run() {
+        running = true;
+        _job();
+    }
 
     bool enabled = false;
+    /// False once the job said that it's done. A job that never does wouldn't run again
+    bool running = false;
     uint32_t interval = 0;
-    /// The task of the app created last
-    static inline PeriodicTask* latest = nullptr;
+    /// The job of the app created last
+    static inline PeriodicJob* latest = nullptr;
 
 private:
     std::function<void()> _job;
 };
 
-constexpr int HTTP_CODE_OK = 200;
-struct HttpOptions { uint16_t timeoutMs = 0; };
-
 /// Answers the apps' requests: fills in the document and returns the HTTP status.
-inline std::function<int(const String& url, JsonDocument& doc)> answerRequest;
-
-inline int fetchJson(const String& url, JsonDocument& doc, const JsonDocument* = nullptr) {
-    return answerRequest(url, doc);
-}
+inline std::function<int(const std::string& url, JsonDocument& doc)> answerRequest;
 /// What the last postJson() sent
-inline String lastPayload;
-inline int postJson(const String& url, const String& payload, JsonDocument& doc, const JsonDocument*, const HttpOptions&) {
-    lastPayload = payload;
-    return answerRequest(url, doc);
+inline std::string lastPayload;
+
+namespace Http {
+    inline void getJson(const std::string& url, Done done, const JsonDocument*, uint16_t) {
+        JsonDocument doc;
+        const int status = answerRequest(url, doc);
+        done(status, Json(doc.as<JsonVariantConst>()));
+    }
+    inline void postJson(const std::string& url, const JsonDocument& body, Done done, const JsonDocument*, uint16_t) {
+        lastPayload.clear();
+        serializeJson(body, lastPayload);
+        JsonDocument doc;
+        const int status = answerRequest(url, doc);
+        done(status, Json(doc.as<JsonVariantConst>()));
+    }
+    inline std::string urlEncode(const std::string_view text) { return std::string(text); }
 }
-inline String urlEncode(const char* text) { return text; }

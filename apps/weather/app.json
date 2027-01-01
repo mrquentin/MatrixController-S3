@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "description": "Current weather and the high and low of the day, from Open-Meteo",
+  "icon": "cloud",
+  "tint": "#32ade6",
+  "hosts": ["api.open-meteo.com", "geocoding-api.open-meteo.com"]
+}

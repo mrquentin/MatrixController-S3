@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "description": "Scrolls a message across the panel",
+  "icon": "text",
+  "tint": "#007aff"
+}

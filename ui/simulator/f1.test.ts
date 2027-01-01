@@ -91,11 +91,14 @@ describe('sample sessions', () => {
         const shown = async (clockFields: object, query?: string) => {
             const panel = await startF1()
             if (query) {
-                // The firmware's own text, as it is in memory
+                // The app's own text, wherever it is in memory: in its package and in the running app
                 const text = 'f1LiveTimingClock { paused trackTime systemTime }'
-                const at = Buffer.from(panel.matrix.HEAPU8).indexOf(text)
-                expect(at).toBeGreaterThan(0)
-                panel.matrix.HEAPU8.set(Buffer.from(text.replace(query, '_'.repeat(query.length))), at)
+                const memory = Buffer.from(panel.matrix.HEAPU8.buffer)
+                const replacement = Buffer.from(text.replace(query, '_'.repeat(query.length)))
+                panel.run(0) // starts the app
+                let found = 0
+                for (let at = memory.indexOf(text); at >= 0; at = memory.indexOf(text, at + 1), found++) replacement.copy(memory, at)
+                expect(found).toBeGreaterThan(0)
             }
             const reply = structuredClone(response)
             reply.data.f1LiveTimingClock = clockFields as typeof reply.data.f1LiveTimingClock

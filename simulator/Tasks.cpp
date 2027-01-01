@@ -5,10 +5,10 @@
 #include <memory>
 #include <vector>
 #include <Arduino.h>
-#include "apps/PeriodicTask.h"
+#include <freertos/task.h>
 
 // FreeRTOS tasks for a browser, which has no thread to block, so that the board's own
-// PeriodicTask.cpp runs here. runTasks() gives each task whose wait is over its turn between frames.
+// AppNetwork.cpp runs here. runTasks() gives each task whose wait is over its turn between frames.
 //
 // A task leaves in the middle of a blocking call with Asyncify, which saves its WebAssembly frames
 // in SimulatedTask::frames and puts them back when the wait is over. Only the task is unwound, so
@@ -109,12 +109,5 @@ void runTasks() {
             task->started = true;
             enterTask(current, &current->frames, current->stackPointer, resume);
         }
-    }
-}
-
-void refreshTask(const std::string_view name) {
-    for (const auto& task : tasks) {
-        // A task that hasn't started is about to run anyway. PeriodicTask passes itself as the argument
-        if (task->name == name && task->started) static_cast<PeriodicTask*>(task->argument)->runNow();
     }
 }

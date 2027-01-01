@@ -1,0 +1,17 @@
+{
+  "name": "wamr",
+  "version": "2.4.6",
+  "description": "WebAssembly Micro Runtime, only the parts that run the controller's apps. See README.md",
+  "license": "Apache-2.0 WITH LLVM-exception",
+  "build": {
+    "srcDir": "src/core",
+    "includeDir": "src/core/iwasm/include",
+    "unflags": ["-Os"],
+    "flags": [
+      "-O2", "-w",
+      "-Isrc/core/shared/platform/matrix", "-Isrc/core/shared/platform/include", "-Isrc/core/shared/utils",
+      "-Isrc/core/shared/mem-alloc", "-Isrc/core/iwasm/include", "-Isrc/core/iwasm/common",
+      "-Isrc/core/iwasm/interpreter"
+    ]
+  }
+}

@@ -1,7 +1,7 @@
 #pragma once
 #include "freertos/FreeRTOS.h"
 
-// The FreeRTOS calls that src/apps/PeriodicTask.cpp makes, on simulated time (simulator/Tasks.cpp).
+// The FreeRTOS calls that src/apps/AppNetwork.cpp makes, on simulated time (simulator/Tasks.cpp).
 struct SimulatedTask;
 using TaskHandle_t = SimulatedTask*;
 BaseType_t xTaskCreatePinnedToCore(void (*entry)(void*), const char* name, uint32_t stackSize, void* argument,

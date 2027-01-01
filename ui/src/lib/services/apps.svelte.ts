@@ -4,7 +4,7 @@ import {requestFailure, settleSwitch, wasApplied, type Failure} from "$lib/failu
 import type {AppInfo, AppsState} from "$lib/interfaces";
 import {inOrder} from "$lib/order";
 import {busyStore} from "$lib/services/busy.svelte";
-import {appForm, keepAppForms} from "$lib/services/form.svelte";
+import {appForm, dropAppForm, keepAppForms} from "$lib/services/form.svelte";
 
 // The apps and which one is on the panel. Outlives the Apps page, as a switch can still be under way
 // when that is closed and opened again
@@ -30,7 +30,12 @@ class AppsStore {
         const switched = request !== this.latest;
         if (response.data) {
             const { apps } = response.data;
-            for (const app of apps) appForm(app.id).sync(app.config, askedAt);
+            for (const app of apps) {
+                // Another app by the same name must not get what was typed for this one
+                const before = this.state?.apps.find(({ id }) => id === app.id);
+                if (before && before.package?.source !== app.package?.source) dropAppForm(app.id);
+                appForm(app.id).sync(app.config, askedAt);
+            }
             keepAppForms(apps.map(app => app.id));
             const active = switched && this.state ? this.state.active : response.data.active;
             this.state = { apps, active };
@@ -59,6 +64,8 @@ class AppsStore {
                 this.latest++;
                 // A list loaded meanwhile may have shown the previous one
                 this.state!.active = app.id;
+                // It was started again, which may have worked
+                if (app.package?.problem) await this.load();
                 return;
             }
 

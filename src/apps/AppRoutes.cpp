@@ -14,6 +14,10 @@ namespace {
             case AppManager::Result::NotSaved:
                 sendError(request, 500, Storage::notSavedMessage());
                 return true;
+            case AppManager::Result::Failed: sendError(request, 409, "The app has stopped. Show it again to restart it"); return true;
+            case AppManager::Result::NotYet:
+                sendError(request, 503, "Apps start half a minute after a firmware update, try again then");
+                return true;
         }
         return false;
     }
@@ -37,7 +41,7 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
         if (!sendFailure(request, apps.activate(id))) sendOk(request);
     });
 
-    // Body: {"id": "clock", "config": {...}}. Responds with the settings the app actually applied
+    // Body: {"id": "clock", "config": {...}}, for an installed app maybe with its "source". Responds with the settings the app actually applied
     server.on("/api/apps/config", HTTP_POST, [&apps](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         const char* id = json["id"];
@@ -48,6 +52,6 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
         }
 
         JsonDocument doc;
-        if (!sendFailure(request, apps.setConfig(id, config, doc["config"].to<JsonObject>()))) sendJson(request, doc);
+        if (!sendFailure(request, apps.setConfig(id, config, doc["config"].to<JsonObject>(), json["source"]))) sendJson(request, doc);
     });
 }

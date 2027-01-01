@@ -40,6 +40,8 @@ inline SimulatedChip ESP;
 
 constexpr uint32_t MALLOC_CAP_SPIRAM = 0, MALLOC_CAP_8BIT = 0;
 inline void* heap_caps_malloc(size_t bytes, uint32_t) { return malloc(bytes); }
+inline void* heap_caps_realloc(void* memory, size_t bytes, uint32_t) { return realloc(memory, bytes); }
+inline size_t heap_caps_get_free_size(uint32_t) { return 2 * 1024 * 1024; }
 
 enum esp_reset_reason_t {
     ESP_RST_POWERON, ESP_RST_EXT, ESP_RST_SW, ESP_RST_PANIC, ESP_RST_INT_WDT, ESP_RST_TASK_WDT,

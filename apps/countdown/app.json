@@ -1,0 +1,6 @@
+{
+  "version": "1.0.0",
+  "description": "Counts down to New Year, or to a date of your choice, and ends in fireworks",
+  "icon": "hourglass",
+  "tint": "#af52de"
+}

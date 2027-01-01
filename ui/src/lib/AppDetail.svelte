@@ -2,6 +2,7 @@
     import type {AppConfig, AppField, AppInfo, AppsState} from "$lib/interfaces";
     import {apiRequest} from "$lib/api";
     import type {Failure} from "$lib/failures";
+    import {appsStore} from "$lib/services/apps.svelte";
     import {appForm} from "$lib/services/form.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
@@ -12,13 +13,16 @@
     import SaveBar from "$lib/SaveBar.svelte";
     import Icon from "$lib/Icon.svelte";
     import BackButton from "$lib/BackButton.svelte";
+    import AppPackageInfo from "$lib/AppPackageInfo.svelte";
 
     // Form generated from the app's schema, so new firmware apps need no UI code
-    let { app, active, failure, onRetry, onActivate, onBack }: {
+    let { app, active, failure, manage, onRetry, onActivate, onBack }: {
         app: AppInfo,
         active: boolean,
         // Why showing the app on the panel or loading the apps failed
         failure: Failure | null,
+        // Whether the app can be updated and removed here
+        manage: boolean,
         onRetry?: () => void,
         onActivate: () => void,
         onBack: () => void
@@ -53,14 +57,19 @@
     function save(): Promise<boolean> {
         // This page may be closed by the time the board answers
         const id = app.id;
-        return busyStore.run(() => form.save(
-            config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config }),
+        const source = app.package?.source;
+        // The board starts one that had stopped again, with the new settings
+        const hadStopped = !!app.package?.problem;
+        const saved = busyStore.run(() => form.save(
+            config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config, source }),
             async change => {
                 // What the app applied: it corrects out-of-range values
                 if (change.data) return { data: change.data.config, error: null };
                 const apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
                 return { ...apps, data: apps.data?.apps.find(a => a.id === id)?.config ?? null };
             }));
+        if (hadStopped) saved.then(() => appsStore.load());
+        return saved;
     }
 </script>
 
@@ -71,6 +80,10 @@
 <div class="grid gap-8">
 
     {#if failure}<Alert {...failure} onAction={onRetry}/>{/if}
+    {#if app.package?.problem}
+        <Alert title="{app.name} has stopped" message="{app.package.problem}. {app.package.source ? 'If it keeps happening, look for an update or remove it.' : ''}"
+               action="Start it again" onAction={onActivate}/>
+    {/if}
 
     <div class="grouped">
         {#if active}
@@ -175,6 +188,10 @@
         <SaveBar {form} valid={errors.length === 0} onSave={save}/>
     {:else}
         <p class="section-footer -mt-6">This app has no settings.</p>
+    {/if}
+
+    {#if manage && app.package}
+        <AppPackageInfo {app} info={app.package} {onBack}/>
     {/if}
 
 </div>

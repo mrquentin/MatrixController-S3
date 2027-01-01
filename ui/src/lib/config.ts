@@ -16,10 +16,18 @@ export const ENDPOINTS = {
     APPS:             '/api/apps',
     APP_ACTIVE:       '/api/apps/active',
     APP_CONFIG:       '/api/apps/config',
+    APP_CATALOG:      '/api/apps/catalog',
+    CATALOG_REFRESH:  '/api/apps/catalog/refresh',
+    CATALOG_INSTALL:  '/api/apps/catalog/install',
+    REPOSITORY_ADD:   '/api/apps/repositories/add',
+    REPOSITORY_REMOVE: '/api/apps/repositories/remove',
+    APP_REMOVE:       '/api/apps/remove',
+    APP_ROLLBACK:     '/api/apps/rollback',
+    APP_UPLOAD:       '/api/apps/upload',
     WEB_SOCKET:       '/ws',
 }
 
-// Requests that update the firmware carry the update password in this header
+// Requests that update the firmware or install apps carry the update password in this header
 export const UPDATE_PASSWORD_HEADER = 'X-Update-Password';
 
 // The board needs POSIX TZ strings, which include the daylight saving rules
