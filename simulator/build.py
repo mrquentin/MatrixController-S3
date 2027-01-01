@@ -28,7 +28,7 @@ shared = "AppSettings IDisplay ScrollingText Text"
 display = "Font5x7 Text Shapes Hub75Display FrameMirror FrameStats Orientation QrCode TestPattern"
 system = "Config RestartPolicy SystemManager SystemSettings net/WifiSetup net/WifiStore sensors/AutoOrientation"
 sources = [
-    "simulator/main.cpp", "simulator/F1Sessions.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp",
+    "simulator/main.cpp", "simulator/F1Sessions.cpp", "simulator/F1SeasonData.cpp", "simulator/Tasks.cpp", "simulator/faults.cpp",
     "simulator/storage.cpp", "simulator/boot.cpp",
     *(path.as_posix() for path in Path("simulator/esp_qrcode").glob("*.c")),
     *(path.as_posix() for path in Path("lib/wamr/src").rglob("*.c")),

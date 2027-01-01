@@ -1,8 +1,10 @@
 #include <unity.h>
 #include "../FakeDisplay.h"
 #include "../FakeNetwork.h"
-// Not in build_src_filter: it only builds with the fakes above
+// Not in build_src_filter: they only build with the fakes above
 #include "../../apps/f1/F1App.cpp"
+#include "../../apps/f1/F1Screens.cpp"
+#include "../../apps/f1/F1SeasonFeed.cpp"
 
 namespace {
     uint32_t now = 0;
@@ -87,6 +89,7 @@ namespace {
 
 uint32_t Clock::millis() { return now; }
 int64_t Clock::epochMs() { return 0; }
+tm Clock::localTime(int64_t) { return {}; }
 
 void setUp() {}
 void tearDown() {}
