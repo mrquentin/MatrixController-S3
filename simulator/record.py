@@ -2,7 +2,7 @@
 
     python simulator/record.py 192.168.1.20 session.jsonl
 
-Polls every second with the query of F1::buildQuery (src/apps/F1Timing.cpp) and writes one line per
+Polls every second with the query of F1::buildQuery (apps/f1/F1Timing.cpp) and writes one line per
 changed reply: {"t": <Unix time in ms>, "response": <GraphQL reply>}. Run it on the PC MultiViewer
 runs on, or one with a correct clock: t is compared with MultiViewer's systemTime.
 """

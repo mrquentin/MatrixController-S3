@@ -96,7 +96,7 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(len(queries), 3)
 
     def test_query_is_the_firmwares(self):
-        source = (Path(__file__).parents[1] / "src/apps/F1Timing.cpp").read_text(encoding="utf-8")
+        source = (Path(__file__).parents[1] / "apps/f1/F1Timing.cpp").read_text(encoding="utf-8")
         function = source[source.index("std::string buildQuery("):source.index("void buildResponseFilter(")]
         self.assertEqual(re.findall(r'"(.*?)"', function), [record.TOPICS, record.TOP_DRIVERS, record.MESSAGES, *record.QUERY])
 
