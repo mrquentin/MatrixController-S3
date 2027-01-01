@@ -209,7 +209,8 @@ After an update, an app that keeps failing within its first minute goes back to 
 In the first 30 seconds of new firmware only the clock runs: an app that crashed then would undo the update.
 
 Up to 16 apps fit, as long as half a megabyte stays free. The board keeps the ones shown last in memory, so they come
-back with the data they had; one that was shown long ago may have to load it again.
+back with the data they had; one that was shown long ago may have to load it again. Going back to firmware from before this keeps the apps, but
+changing a setting there drops the settings of the apps it doesn't know.
 
 ## Watching the panel from the web UI
 

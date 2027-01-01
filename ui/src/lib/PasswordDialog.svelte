@@ -33,7 +33,7 @@
     async function confirm(event: Event) {
         event.preventDefault();
         if (!change || running) return;
-        if (typed) catalogStore.password = typed;
+        if (typed) catalogStore.tryPassword(typed);
         running = true;
         error = null;
         error = await change.run();

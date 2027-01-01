@@ -9,6 +9,56 @@ namespace {
     constexpr size_t BlockSize = 512;
     constexpr size_t MaxFields = 32;
     constexpr size_t MaxHosts = 8;
+    // The settings of all apps share a file, which Storage reads up to 32 KB of
+    constexpr size_t MaxConfigSize = 1500;
+
+    /// Reads a WebAssembly program, which is a list of sections. Ends at the first thing that doesn't fit.
+    class Reader {
+    public:
+        Reader(const uint8_t* data, const size_t size) : _data(data), _size(size) {}
+        [[nodiscard]] bool done() const { return _size == 0; }
+        [[nodiscard]] bool failed() const { return _failed; }
+        uint8_t byte() {
+            if (_size == 0) return fail();
+            --_size;
+            return *_data++;
+        }
+        /// A number in LEB128
+        uint32_t number() {
+            uint64_t value = 0;
+            for (int shift = 0; shift < 35; shift += 7) {
+                const uint8_t next = byte();
+                value |= static_cast<uint64_t>(next & 0x7F) << shift;
+                if (!(next & 0x80)) return value <= UINT32_MAX ? static_cast<uint32_t>(value) : fail();
+            }
+            return fail();
+        }
+        std::string_view text() {
+            const Reader part = section(number());
+            return {reinterpret_cast<const char*>(part._data), part._size};
+        }
+        /// The next size bytes, on their own
+        Reader section(const size_t size) {
+            if (size > _size) {
+                fail();
+                return {_data, 0};
+            }
+            const Reader part(_data, size);
+            _data += size;
+            _size -= size;
+            return part;
+        }
+
+    private:
+        uint8_t fail() {
+            _failed = true;
+            _size = 0;
+            return 0;
+        }
+        const uint8_t* _data;
+        size_t _size;
+        bool _failed = false;
+    };
 
     /// The file whose header is at offset. Moves offset on to the next header. Returns false if it isn't
     /// an ordinary file with this name that lies within the archive, which data may be only the start of.
@@ -143,6 +193,7 @@ namespace AppPackage {
             return "The package's settings are invalid";
         }
         const AppPermissions& permissions = manifest.permissions;
+        if (measureJson(doc["config"]) > MaxConfigSize) return "The package's settings are too large";
         if (permissions.hosts.size() > MaxHosts || !std::all_of(permissions.hosts.begin(), permissions.hosts.end(), isLowercaseHost)) {
             return "The package's permissions are invalid";
         }
@@ -171,7 +222,45 @@ namespace AppPackage {
         if (offset > size || !std::all_of(data + offset, data + size, [](const uint8_t byte) { return byte == 0; })) {
             return "The package has unknown contents";
         }
-        return nullptr;
+        return checkProgram(code);
+    }
+
+    const char* checkProgram(const Code& code) {
+        constexpr const char* Invalid = "The package's program is invalid";
+        constexpr uint8_t Header[] = {0, 'a', 's', 'm', 1, 0, 0, 0};
+        if (code.size < sizeof(Header) || memcmp(code.data, Header, sizeof(Header)) != 0) return Invalid;
+        Reader program(code.data + sizeof(Header), code.size - sizeof(Header));
+        bool hasMemory = false;
+        while (!program.done()) {
+            const uint8_t kind = program.byte();
+            Reader section = program.section(program.number());
+            if (kind == 5) {  // memory
+                if (section.number() != 1 || hasMemory) return Invalid;
+                hasMemory = true;
+                if (section.byte() > 1 || section.number() > MaxMemoryPages) return "The app needs too much memory";
+            } else if (kind == 7) {  // exports
+                for (uint32_t left = section.number(); left > 0 && !section.failed(); --left) {
+                    const std::string_view name = section.text();
+                    section.byte();
+                    section.number();
+                    // The runtime calls these while it loads the program. _initialize is called by WasmApp
+                    if (name == "__post_instantiate" || name == "__wasm_call_ctors" || name == "_start") return Invalid;
+                }
+            } else if (kind == 8) {  // a function to start with
+                return Invalid;
+            }
+            if (section.failed()) return Invalid;
+        }
+        return program.failed() || !hasMemory ? Invalid : nullptr;
+    }
+
+    std::string hostName(std::string_view text) {
+        constexpr std::string_view Space = " \t\r\n";
+        const size_t start = text.find_first_not_of(Space);
+        if (start == std::string_view::npos) return {};
+        text.remove_prefix(start);
+        if (const size_t scheme = text.find("://"); scheme != std::string_view::npos) text.remove_prefix(scheme + 3);
+        return std::string(text.substr(0, text.find_first_of(":/ \t\r\n")));
     }
 
     bool supportsApi(const std::string_view version) {

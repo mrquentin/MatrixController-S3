@@ -24,8 +24,10 @@ public:
     /// Sends a web request for the app, see AppNetwork::ask()
     using Ask = std::function<int32_t(const char* request, size_t length)>;
 
-    /// Loads an app. Returns nullptr and sets problem if that's not possible. code is copied.
-    static std::unique_ptr<WasmApp> load(const char* id, const AppPackage::Code& code, Ask ask, std::string& problem);
+    /// Loads an app. Returns nullptr and sets problem if that's not possible. code is copied. id is for the
+    /// log and CrashGuard. outOfMemory tells whether it may work later.
+    static std::unique_ptr<WasmApp> load(const char* id, const AppPackage::Code& code, Ask ask, std::string& problem,
+                                         bool& outOfMemory);
     ~WasmApp();
     WasmApp(const WasmApp&) = delete;
     WasmApp& operator=(const WasmApp&) = delete;

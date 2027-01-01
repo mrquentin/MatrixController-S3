@@ -41,6 +41,14 @@
         restartStore.returns;
         untrack(() => appsStore.load());
     });
+
+    // Once the settings are in, which the simulator never has: it can't look for apps
+    let lookedForUpdates = false;
+    $effect(() => {
+        if (!config || lookedForUpdates) return;
+        lookedForUpdates = true;
+        untrack(() => catalogStore.lookForUpdates());
+    });
 </script>
 
 {#if openApp}

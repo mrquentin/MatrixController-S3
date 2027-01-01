@@ -158,6 +158,11 @@ namespace Storage {
         }
         std::string json;
         serializeJson(doc, json);
+        // It couldn't be read back
+        if (json.size() > MaxFileLength) {
+            LOGF("Storage: %s is too large to save\n", path);
+            return false;
+        }
         return replaceFile(path, json.data(), json.size());
     }
 
@@ -190,6 +195,11 @@ namespace Storage {
     void removeFile(const char* path) {
         std::lock_guard lock(mutex);
         if (isUsable(current)) ::remove((std::string(MountPoint) + path).c_str());
+    }
+
+    bool exists(const char* path) {
+        std::lock_guard lock(mutex);
+        return isUsable(current) && access((std::string(MountPoint) + path).c_str(), F_OK) == 0;
     }
 
     std::vector<std::string> listFiles(const char* prefix) {

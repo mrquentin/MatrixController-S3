@@ -1,6 +1,7 @@
 #include "apps/AppNetwork.h"
 
 #include <algorithm>
+#include <new>
 #include <ArduinoJson.h>
 #include "Log.h"
 #include "apps/PsramJson.h"
@@ -17,6 +18,8 @@ namespace {
     // What an app gets when its request can't be made. Below those of HTTPClient and HttpJson.h
     constexpr int NotAllowed = -110;
     constexpr int Refused = -111;
+    /// How much memory an answer may take, once parsed and filtered
+    constexpr size_t MaxAnswer = 400 * 1024;
 }
 
 int32_t AppNetwork::ask(const uint32_t app, const char* request, const size_t length, const Allowed& allowed) {
@@ -33,6 +36,7 @@ int32_t AppNetwork::ask(const uint32_t app, const char* request, const size_t le
     if (!permitted) LOGF("Apps: request to %s refused, the app has no permission for it\n", next.url.c_str());
 
     std::lock_guard lock(_mutex);
+    if (countOf(app) >= MaxPerApp) return 0;
     next.number = ++_lastNumber;
     const int32_t number = next.number;
     if (!permitted) {
@@ -49,6 +53,12 @@ int32_t AppNetwork::ask(const uint32_t app, const char* request, const size_t le
         }
     }
     return number;
+}
+
+size_t AppNetwork::countOf(const uint32_t app) const {
+    const auto isOurs = [app](const auto& entry) { return entry.app == app; };
+    return std::count_if(_waiting.begin(), _waiting.end(), isOurs) + std::count_if(_answers.begin(), _answers.end(), isOurs) +
+           std::count(_underway.begin(), _underway.end(), app);
 }
 
 bool AppNetwork::wakeWorker() {
@@ -103,7 +113,13 @@ void AppNetwork::run() {
             }
         }
         if (found) {
-            answer(send(request));
+            Answer result{request.app, request.number, Refused, nullptr};
+            try {
+                result = send(request);
+            } catch (const std::bad_alloc&) {
+                LOGF("Apps: not enough memory for the answer from %s\n", request.url.c_str());
+            }
+            answer(std::move(result));
         } else {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         }
@@ -118,14 +134,15 @@ AppNetwork::Answer AppNetwork::send(const Request& request) {
 
     HttpOptions options;
     options.timeoutMs = request.timeoutMs;
-    auto doc = std::make_unique<JsonDocument>(PsramJson::allocator());
+    auto answered = std::make_unique<LimitedJson>(MaxAnswer);
+    JsonDocument* doc = &answered->doc;
     const String url(request.url.c_str());
     if (request.body.empty()) {
         answer.status = fetchJson(url, *doc, wanted, options);
     } else {
         answer.status = postJson(url, String(request.body.c_str()), *doc, wanted, options);
     }
-    if (answer.status == HTTP_CODE_OK) answer.content = std::move(doc);
+    if (answer.status == HTTP_CODE_OK) answer.content = std::move(answered);
     return answer;
 }
 

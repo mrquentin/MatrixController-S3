@@ -89,7 +89,7 @@
         if (!file) return;
         change = {
             title: `Install ${file.name}?`,
-            message: 'Only install packages from people you trust. It replaces an installed app with the same name.',
+            message: 'Only install packages from people you trust. If the app is installed from somewhere else, this replaces it and deletes its settings.',
             confirmLabel: 'Install',
             run: () => catalogStore.upload(file),
         };

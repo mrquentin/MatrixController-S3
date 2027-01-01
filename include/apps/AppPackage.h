@@ -60,6 +60,15 @@ namespace AppPackage {
     const char* readManifest(const uint8_t* data, size_t size, AppManifest& manifest);
     const char* read(const uint8_t* data, size_t size, AppManifest& manifest, Code& code);
 
+    /// Memory an app may start with and grow to, in WebAssembly's 64 KB pages
+    constexpr uint32_t MaxMemoryPages = 8;
+    /// Checks what the WebAssembly runtime doesn't: that nothing in the program runs by itself while it's
+    /// loaded, before its limits apply, and that it doesn't start with too much memory. Part of read().
+    const char* checkProgram(const Code& code);
+
+    /// The host in what was typed or pasted: "192.168.1.20" from "http://192.168.1.20:10101/".
+    std::string hostName(std::string_view text);
+
     /// True if this firmware runs apps made for this API version, e.g. "1.0".
     bool supportsApi(std::string_view version);
     /// 1 to 32 of a-z, 0-9 and -: ids are used in file names and saved settings

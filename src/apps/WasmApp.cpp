@@ -21,7 +21,7 @@
 namespace {
     // Emscripten's stack is in the app's memory. This one is for the runtime's own frames
     constexpr uint32_t StackSize = 16 * 1024;
-    constexpr uint32_t MaxMemoryPages = 512 * 1024 / 65536;
+    constexpr const char* NotEnoughMemory = "Not enough memory";
     constexpr size_t MaxResult = 16 * 1024;
     constexpr size_t MaxValues = 8000;
 
@@ -59,11 +59,20 @@ struct WasmHost {
     }
     static int32_t number(const uint64_t cell) { return static_cast<int32_t>(static_cast<uint32_t>(cell)); }
 
+    /// Whether the app may go on with this call. Everything that takes the firmware a while asks this, as it
+    /// doesn't count as instructions.
+    static bool inTime(const wasm_exec_env_t environment) {
+        if (millis() - app(environment)._calledMs <= MaxCallMs) return true;
+        stop(environment, "took too long");
+        return false;
+    }
+
     /// A stretch of the app's memory, or nullptr if it isn't all in there, which also stops the app.
     template <typename T>
     static T* memory(const wasm_exec_env_t environment, const uint64_t address, const uint64_t size) {
         const wasm_module_inst_t instance = wasm_runtime_get_module_inst(environment);
         const auto start = static_cast<uint32_t>(address);
+        if (!inTime(environment)) return nullptr;
         if (start % alignof(T) != 0) {
             stop(environment, "misaligned address");
             return nullptr;
@@ -75,12 +84,7 @@ struct WasmHost {
 
     /// The display, or nullptr outside of app_render. Also ends calls that draw for too long.
     static IDisplay* display(const wasm_exec_env_t environment) {
-        WasmApp& self = app(environment);
-        if (millis() - self._calledMs > MaxCallMs) {
-            stop(environment, "took too long");
-            return nullptr;
-        }
-        return self._display;
+        return inTime(environment) ? app(environment)._display : nullptr;
     }
     static Color color(const uint64_t cell) { return Color::fromHex(static_cast<uint32_t>(cell)); }
 
@@ -93,7 +97,13 @@ struct WasmHost {
     static void result(wasm_exec_env_t environment, uint64_t* a) {
         const auto length = static_cast<uint32_t>(a[1]);
         if (length > MaxResult) return stop(environment, "result too large");
-        if (const char* data = memory<const char>(environment, a[0], length)) app(environment)._result.assign(data, length);
+        const char* data = memory<const char>(environment, a[0], length);
+        if (!data) return;
+        try {
+            app(environment)._result.assign(data, length);
+        } catch (const std::bad_alloc&) {
+            stop(environment, "not enough memory");
+        }
     }
 
     static void fill(wasm_exec_env_t environment, uint64_t* a) {
@@ -173,7 +183,13 @@ struct WasmHost {
         const auto length = static_cast<uint32_t>(a[1]);
         if (length > MaxResult) return stop(environment, "request too large");
         const char* request = memory<const char>(environment, a[0], length);
-        if (request) a[0] = static_cast<uint32_t>(app(environment)._ask(request, length));
+        if (!request) return;
+        try {
+            a[0] = static_cast<uint32_t>(app(environment)._ask(request, length));
+            if (a[0] == 0) stop(environment, "too many requests at once");
+        } catch (const std::bad_alloc&) {
+            stop(environment, "not enough memory");
+        }
     }
 
     // The answer to a request. Values that aren't there have the number 0
@@ -181,6 +197,7 @@ struct WasmHost {
     static const WasmApp::Value* value(const wasm_exec_env_t environment, const uint64_t cell) {
         const std::vector<WasmApp::Value>& values = app(environment)._values;
         const auto node = static_cast<uint32_t>(cell);
+        if (!inTime(environment)) return nullptr;
         return node > 0 && node <= values.size() ? &values[node - 1] : nullptr;
     }
     static uint32_t keep(const wasm_exec_env_t environment, WasmApp::Value next) {
@@ -338,13 +355,17 @@ struct WasmHost {
     }
 };
 
-std::unique_ptr<WasmApp> WasmApp::load(const char* id, const AppPackage::Code& code, Ask ask, std::string& problem) {
+std::unique_ptr<WasmApp> WasmApp::load(const char* id, const AppPackage::Code& code, Ask ask, std::string& problem,
+                                       bool& outOfMemory) {
     std::unique_ptr<WasmApp> app(new WasmApp);
     app->_id = id;
     app->_ask = std::move(ask);
     const CrashGuard guard(id);
+    outOfMemory = false;
     if (app->start(code)) return app;
     problem = app->_problem;
+    // The runtime's own words for it, and ours
+    outOfMemory = problem.find("allocate") != std::string::npos || problem == NotEnoughMemory;
     return nullptr;
 }
 
@@ -355,11 +376,11 @@ bool WasmApp::start(const AppPackage::Code& code) {
         LOGF("Apps: can't start %s: %s\n", _id.c_str(), reason);
         return false;
     };
-    if (!WasmHost::startRuntime()) return fail("Not enough memory");
+    if (!WasmHost::startRuntime()) return fail(NotEnoughMemory);
 
     // The loader changes the program in place
     _code = heap_caps_malloc(code.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!_code) return fail("Not enough memory");
+    if (!_code) return fail(NotEnoughMemory);
     memcpy(_code, code.data, code.size);
     const auto module = wasm_runtime_load(static_cast<uint8_t*>(_code), code.size, error, sizeof(error));
     _module = module;
@@ -371,27 +392,36 @@ bool WasmApp::start(const AppPackage::Code& code) {
 
     InstantiationArgs options{};
     options.default_stack_size = StackSize;
-    options.max_memory_pages = MaxMemoryPages;
+    options.max_memory_pages = AppPackage::MaxMemoryPages;
     const auto instance = wasm_runtime_instantiate_ex(module, &options, error, sizeof(error));
     _instance = instance;
     if (!instance) return fail(error);
     const auto environment = wasm_runtime_create_exec_env(instance, StackSize);
     _environment = environment;
-    if (!environment) return fail("Not enough memory");
+    if (!environment) return fail(NotEnoughMemory);
     wasm_runtime_set_user_data(environment, this);
 
-    // The runtime checks these signatures when it calls them, through the number of arguments
+    // Exactly these signatures: the runtime puts all that a function returns into call()'s arguments
+    const auto has = [instance](const wasm_function_inst_t function, const uint32_t parameters, const uint32_t results) {
+        if (!function || wasm_func_get_param_count(function, instance) != parameters ||
+            wasm_func_get_result_count(function, instance) != results) {
+            return false;
+        }
+        wasm_valkind_t types[2] = {WASM_I32, WASM_I32};
+        wasm_func_get_param_types(function, instance, types);
+        if (types[0] != WASM_I32 || types[1] != WASM_I32) return false;
+        if (results > 0) wasm_func_get_result_types(function, instance, types);
+        return types[0] == WASM_I32;
+    };
     constexpr uint32_t Parameters[] = {1, 0, 0, 0, 1, 0, 2, 1};
     for (size_t i = 0; i < ExportCount; ++i) {
         const auto function = wasm_runtime_lookup_function(instance, ExportNames[i]);
-        if (!function || wasm_func_get_param_count(function, instance) != Parameters[i] ||
-            wasm_func_get_result_count(function, instance) != (i == Input ? 1 : 0)) {
-            return fail("It isn't an app for this controller");
-        }
+        if (!has(function, Parameters[i], i == Input ? 1 : 0)) return fail("It isn't an app for this controller");
         _exports[i] = function;
     }
     // Runs the constructors of the app's global variables
     const auto initialize = wasm_runtime_lookup_function(instance, "_initialize");
+    if (initialize && !has(initialize, 0, 0)) return fail("It isn't an app for this controller");
     uint32_t none = 0;
     return !initialize || call(initialize, WorkInstructions, &none, 0);
 }

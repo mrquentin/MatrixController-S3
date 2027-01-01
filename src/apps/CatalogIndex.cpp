@@ -42,6 +42,7 @@ namespace CatalogIndex {
             entry["version"] = version["version"];
             if (version.isNull()) continue;
             entry["size"] = version["size"] | 0;
+            entry["sha256"] = version["sha256"];
             AppPermissions permissions;
             permissions.read(version["permissions"]);
             permissions.write(entry["permissions"].to<JsonObject>());

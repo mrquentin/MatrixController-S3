@@ -105,8 +105,10 @@ python sdk/build.py --out apps/factory
 - Requests only go to the hosts it lists, which people see before they install it.
 - Installing, updating and removing take the update password. Downloads come over HTTPS with a checked
   certificate, and have to match the SHA-256 in the index.
+- The address an app may reach on the local network is exactly the one you typed.
 - Settings aren't passed on to an app with the same id from another repository.
-- If an app does crash the board, through a mistake in the firmware, it isn't started again after the second time.
+- If an app does crash the board, through a mistake in the firmware, it isn't started again after the second time,
+  unless it ran for an hour in between or you show it again.
 - Not covered: whoever controls a repository can publish a bad update there. Packages aren't signed. And the web
   UI is plain HTTP, so someone on your network could read the update password as it's sent.
 

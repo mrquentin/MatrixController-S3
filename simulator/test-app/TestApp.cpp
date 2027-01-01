@@ -44,6 +44,7 @@ public:
             _memory.emplace_back(200'000);
             while (true) memset(_memory[0].data(), static_cast<int>(nowMs), _memory[0].size());
         }
+        if (_does == "ask forever") while (true) Http::getJson("https://example.com/", [](int, const Json&) {});
         if (_does == "draw far away") {
             constexpr int32_t Far[] = {INT_MIN, INT_MIN + 1, -40000, 40000, INT_MAX};
             for (const int32_t a : Far) {

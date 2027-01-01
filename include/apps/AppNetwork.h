@@ -13,6 +13,7 @@
 #include <ArduinoJson.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include "apps/PsramJson.h"
 
 /// Makes the installed apps' web requests, on tasks of its own. The tasks are created when first needed.
 /// Requests that fail before they're sent are answered like any other.
@@ -25,14 +26,15 @@ public:
         /// The HTTP status or a negative number, see Http::Done in the SDK
         int status;
         /// The answer, or nullptr unless status is 200
-        std::unique_ptr<JsonDocument> content;
+        std::unique_ptr<LimitedJson> content;
     };
 
     /// Whether the app may send a request to this URL
     using Allowed = std::function<bool(const std::string& url)>;
 
     /// Queues a request, as described in sdk/src/guest/Host.h, and returns its number. app is any number
-    /// that stands for who asked.
+    /// that stands for who asked. Returns 0 when it has too many requests underway already, which only an
+    /// app with a mistake does.
     int32_t ask(uint32_t app, const char* request, size_t length, const Allowed& allowed);
     /// The answers that came in since the last call.
     std::vector<Answer> takeAnswers();
@@ -44,6 +46,8 @@ private:
     // still fetch its data while the one before it waits for a timeout
     static constexpr int Workers = 2;
     static constexpr size_t MaxWaiting = 8;
+    /// Of one app, answered or not
+    static constexpr size_t MaxPerApp = 8;
 
     struct Request {
         uint32_t app;
@@ -58,6 +62,8 @@ private:
     [[noreturn]] void run();
     static Answer send(const Request& request);
     void answer(Answer&& answer);
+    /// How many of this app's requests and answers there are. Call with _mutex held.
+    [[nodiscard]] size_t countOf(uint32_t app) const;
     /// Makes sure somebody takes the next request. Call with _mutex held.
     bool wakeWorker();
 

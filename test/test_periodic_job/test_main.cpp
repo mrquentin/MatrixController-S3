@@ -36,6 +36,21 @@ void test_runs_at_once_and_then_after_every_interval() {
     TEST_ASSERT_EQUAL(2, runs);
 }
 
+void test_answer_that_comes_after_the_frame_started() {
+    PeriodicJob job([] { ++runs; });
+    job.setInterval(1000);
+    job.setEnabled(true);
+    at(5000);
+    now = 6001;
+    job.done();
+    PeriodicJob::runDue(6000);
+    TEST_ASSERT_EQUAL(1, runs);
+    at(7000);
+    TEST_ASSERT_EQUAL(1, runs);
+    at(7001);
+    TEST_ASSERT_EQUAL(2, runs);
+}
+
 void test_request_during_a_run_leads_to_another() {
     PeriodicJob job([] { ++runs; });
     job.setEnabled(true);
@@ -85,6 +100,7 @@ void test_job_that_is_done_right_away() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_runs_at_once_and_then_after_every_interval);
+    RUN_TEST(test_answer_that_comes_after_the_frame_started);
     RUN_TEST(test_request_during_a_run_leads_to_another);
     RUN_TEST(test_pauses_while_disabled);
     RUN_TEST(test_job_that_is_done_right_away);

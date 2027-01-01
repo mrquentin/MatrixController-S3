@@ -23,7 +23,7 @@ namespace CatalogIndex {
 
     /// Keeps only the fields above
     void buildFilter(JsonDocument& filter);
-    /// Writes the apps for the web UI: [{id, name, description, icon, tint, version, size, permissions}],
+    /// Writes the apps for the web UI: [{id, name, description, icon, tint, version, size, sha256, permissions}],
     /// each with the newest version that this firmware runs, or version null if there's none.
     void describe(JsonObjectConst index, JsonArray out);
     /// Finds a version of an app. Returns false if it isn't there or its entry can't be used.

@@ -49,6 +49,7 @@ namespace Storage {
     /// Writes a file in one step, like save(): it's there with all of data, or as before.
     [[nodiscard]] bool saveFile(const char* path, const uint8_t* data, size_t size);
     void removeFile(const char* path);
+    [[nodiscard]] bool exists(const char* path);
     /// The paths of the files at the top whose names start with prefix.
     [[nodiscard]] std::vector<std::string> listFiles(const char* prefix);
     /// 0 when nothing can be saved

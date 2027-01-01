@@ -21,11 +21,13 @@
 ///
 /// Installed apps are loaded when first shown or set up. The ones shown before stay in memory while there is
 /// enough, so that they come back with the data they had. One that fails is started again twice, then shows
-/// an error on the panel; one that was just updated goes back to its previous version instead.
+/// an error on the panel; one that was just updated goes back to its previous version instead. Without enough
+/// memory it's tried again every few seconds, which isn't the app's fault.
 ///
-/// Two files keep the state. Settings and the active app are in the settings file, and stay there when an
-/// app is removed unless asked otherwise. The registry says which package files are installed. An install, update
-/// or removal happens at the moment the registry is saved, so a power cut leaves the old state or the new.
+/// Two files keep the state. Settings and the active app are in the settings file, with the repository each
+/// app's settings are for: an app from another one doesn't get them. They stay there when an app is removed
+/// unless asked otherwise. The registry says which package files are installed. An install, update or removal
+/// happens at the moment the registry is saved, so a power cut leaves the old state or the new.
 ///
 /// render() is for the loop task; the other public methods are safe to call from any task.
 class AppManager {
@@ -64,7 +66,7 @@ public:
     Result activate(std::string_view id);
 
     /// Applies and saves settings for the app with this id, then writes the resulting
-    /// settings into result.
+    /// settings into result. An app that has stopped is started again with them, as they may be why.
     Result setConfig(std::string_view id, JsonObjectConst config, JsonObject result);
 
     /// Installs a package, or replaces the installed one. source is the repository it's from
@@ -110,6 +112,8 @@ private:
         int crashes = 0;
         /// Why it isn't running any more, empty if it may
         std::string problem;
+        /// Its package can't be used, so nothing but removing or replacing it helps
+        bool broken = false;
 
         /// The settings as last applied
         JsonDocument config;
@@ -117,8 +121,13 @@ private:
         /// Stands for the running program, for answers to its requests
         uint32_t token = 0;
         uint32_t shownMs = 0;
-        uint32_t startedMs = 0;
         int failures = 0;
+        /// Time that it was on the panel and drew it, since it was started
+        uint32_t ranMs = 0;
+        uint32_t lastFrameMs = 0;
+        /// There wasn't enough memory for it. Tried again at retryMs
+        bool waiting = false;
+        uint32_t retryMs = 0;
 
         [[nodiscard]] const char* id() const { return builtIn ? builtIn->id() : manifest.id.c_str(); }
         [[nodiscard]] const char* name() const { return builtIn ? builtIn->name() : manifest.name.c_str(); }
@@ -136,6 +145,11 @@ private:
     void makeRoom(const Entry& keep);
     void show(Entry& entry);
     bool configure(Entry& entry, JsonObjectConst changes);
+    /// After every frame it drew: once that went well for long enough, the app is trusted
+    void proveItself(Entry& entry, uint32_t nowMs);
+    /// The saved settings of an app from this source, null if there are none
+    [[nodiscard]] JsonObjectConst settingsOf(const std::string& id, const std::string& source) const;
+    void setSettings(const std::string& id, const std::string& source, JsonObjectConst config);
     void drawProblem(IDisplay& display, const Entry& entry) const;
     /// Everything that's saved, as it is now
     void snapshotSettings(JsonDocument& doc) const;
@@ -145,8 +159,10 @@ private:
     [[nodiscard]] bool saveSettings();
     [[nodiscard]] bool saveRegistry();
     /// Swaps the entry with this id for another one, or removes it. Gives the old one back
-    std::unique_ptr<Entry> exchange(std::string_view id, std::unique_ptr<Entry> next, bool passOnSettings, const JsonDocument* settings);
+    std::unique_ptr<Entry> exchange(std::string_view id, std::unique_ptr<Entry> next, const JsonDocument* settings);
     void loadRegistry();
+    /// Rebuilds the list from the packages themselves, for when the registry can't be read
+    void recoverRegistry();
     void installFactoryApps();
     void deleteUnusedPackages();
     /// Does what render() can't, as it writes to the flash
@@ -167,8 +183,8 @@ private:
 
     // Saved settings of every app there ever was, unless they were removed with it
     JsonDocument _settings;
-    // Which source the settings of removed apps belong to, by id
-    JsonDocument _removed;
+    // Which repository they are for, by id
+    JsonDocument _sources;
     std::vector<std::string> _factoryInstalled;
     std::vector<std::string> _repositories;
 

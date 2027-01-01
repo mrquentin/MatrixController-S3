@@ -52,6 +52,8 @@ jobs:
             git worktree add --orphan -b catalog catalog
           fi
       - name: Publish
+        # With pipefail, unlike the default
+        shell: bash
         run: |
           python sdk/catalog.py apps/dist catalog | tee message.txt
           git -C catalog add --all

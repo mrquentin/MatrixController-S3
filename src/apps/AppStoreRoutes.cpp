@@ -34,7 +34,7 @@ void addAppStoreRoutes(AsyncWebServer& server, AppManager& apps, AppCatalog& cat
         sendOk(request, 202);
     });
 
-    // Body: {"repository": "owner/name", "id": "weather", "version": "1.2.0"}. Also updates an installed app.
+    // Body: {"repository": "owner/name", "id": "weather", "version": "1.2.0", "sha256": "..."}. Also updates an installed app.
     // Runs in the background, GET /api/apps/catalog tells the result
     server.on("/api/apps/catalog/install", HTTP_POST, [&catalog, &update](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
@@ -43,7 +43,7 @@ void addAppStoreRoutes(AsyncWebServer& server, AppManager& apps, AppCatalog& cat
             sendError(request, 409, "Wait for the firmware update to finish");
             return;
         }
-        if (!catalog.install(json["repository"] | "", json["id"] | "", json["version"] | "")) {
+        if (!catalog.install(json["repository"] | "", json["id"] | "", json["version"] | "", json["sha256"] | "")) {
             sendError(request, 409, "The apps are being looked up or installed already");
             return;
         }

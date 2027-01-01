@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <new>
 #include <mbedtls/sha256.h>
 #include "Log.h"
 #include "apps/CatalogIndex.h"
@@ -17,6 +18,8 @@ namespace {
     constexpr uint16_t TimeoutMs = 15000;
     // TLS needs about 8 KB of stack
     constexpr uint32_t StackSize = 12288;
+    /// How much memory a repository's list may take
+    constexpr size_t MaxIndex = 192 * 1024;
 
     // Not GitHub's API, which only answers 60 requests an hour
     String addressOf(const std::string& repository, const std::string& path) {
@@ -40,7 +43,7 @@ namespace {
         return "GitHub answered " + std::to_string(status);
     }
 
-    std::string sha256(const uint8_t* data, const size_t size) {
+    std::string digestOf(const uint8_t* data, const size_t size) {
         uint8_t digest[32];
         if (mbedtls_sha256_ret(data, size, digest, 0) != 0) return {};
         char text[65];
@@ -63,7 +66,8 @@ bool AppCatalog::refresh() {
     return start();
 }
 
-bool AppCatalog::install(const std::string& repository, const std::string& id, const std::string& version) {
+bool AppCatalog::install(const std::string& repository, const std::string& id, const std::string& version,
+                          const std::string& sha256) {
     {
         std::lock_guard lock(_mutex);
         if (_busy) return false;
@@ -71,6 +75,7 @@ bool AppCatalog::install(const std::string& repository, const std::string& id, c
         _repository = repository;
         _id = id;
         _version = version;
+        _sha256 = sha256;
         _error.clear();
     }
     return start();
@@ -90,17 +95,22 @@ void AppCatalog::entry(void* self) {
 }
 
 void AppCatalog::run() {
-    std::string repository, id, version;
+    std::string repository, id, version, sha256;
     {
         std::lock_guard lock(_mutex);
         repository = _repository;
         id = _id;
         version = _version;
+        sha256 = _sha256;
     }
 
     std::string error;
     if (!id.empty()) {
-        error = download(repository, id, version);
+        try {
+            error = download(repository, id, version, sha256);
+        } catch (const std::bad_alloc&) {
+            error = "Not enough memory";
+        }
         if (!error.empty()) LOGF("Apps: %s wasn't installed: %s\n", id.c_str(), error.c_str());
     } else {
         std::vector<std::string> names = _apps.repositories();
@@ -117,7 +127,13 @@ void AppCatalog::run() {
             }
             _repositories = std::move(next);
         }
-        for (const std::string& name : names) readIndex(name);
+        for (const std::string& name : names) {
+            try {
+                readIndex(name);
+            } catch (const std::bad_alloc&) {
+                LOGF("Apps: not enough memory for the list of %s\n", name.c_str());
+            }
+        }
     }
 
     std::lock_guard lock(_mutex);
@@ -129,9 +145,9 @@ void AppCatalog::run() {
 void AppCatalog::readIndex(const std::string& name) {
     JsonDocument filter;
     CatalogIndex::buildFilter(filter);
-    auto index = std::make_unique<JsonDocument>(PsramJson::allocator());
-    int status = fetchJson(addressOf(name, "index.json"), *index, &filter, gitHubOptions());
-    if (status == HTTP_CODE_OK && !(*index)["apps"].is<JsonArrayConst>()) status = HttpInvalidJson;
+    auto index = std::make_unique<LimitedJson>(MaxIndex);
+    int status = fetchJson(addressOf(name, "index.json"), index->doc, &filter, gitHubOptions());
+    if (status == HTTP_CODE_OK && !index->doc["apps"].is<JsonArrayConst>()) status = HttpInvalidJson;
 
     std::lock_guard lock(_mutex);
     const auto repository = std::find_if(_repositories.begin(), _repositories.end(), [&name](const Repository& r) { return r.name == name; });
@@ -146,14 +162,16 @@ void AppCatalog::readIndex(const std::string& name) {
     repository->checkedAtMs = millis();
 }
 
-std::string AppCatalog::download(const std::string& repository, const std::string& id, const std::string& version) {
+std::string AppCatalog::download(const std::string& repository, const std::string& id, const std::string& version,
+                          const std::string& sha256) {
     CatalogIndex::Download wanted;
     {
         std::lock_guard lock(_mutex);
         const auto known = std::find_if(_repositories.begin(), _repositories.end(), [&repository](const Repository& r) { return r.name == repository; });
-        if (known == _repositories.end() || !known->index || !CatalogIndex::find(known->index->as<JsonObjectConst>(), id, version, wanted)) {
+        if (known == _repositories.end() || !known->index || !CatalogIndex::find(known->index->doc.as<JsonObjectConst>(), id, version, wanted)) {
             return "This version isn't in the repository's list any more";
         }
+        if (wanted.sha256 != sha256) return "The repository has changed this version. Look at it again before you install it";
     }
 
     HttpRequest request;
@@ -180,7 +198,7 @@ std::string AppCatalog::download(const std::string& repository, const std::strin
         received += read;
     }
 
-    if (sha256(package.get(), wanted.size) != wanted.sha256) return "The package was damaged on the way, try again";
+    if (digestOf(package.get(), wanted.size) != wanted.sha256) return "The package was damaged on the way, try again";
     AppManifest manifest;
     AppPackage::Code code;
     if (const char* problem = AppPackage::read(package.get(), wanted.size, manifest, code)) return problem;
@@ -212,6 +230,6 @@ void AppCatalog::describe(JsonObject out) {
         if (!known->error.empty()) entry["error"] = known->error;
         if (!known->index) continue;
         entry["checkedSecondsAgo"] = (millis() - known->checkedAtMs) / 1000;
-        CatalogIndex::describe(known->index->as<JsonObjectConst>(), apps);
+        CatalogIndex::describe(known->index->doc.as<JsonObjectConst>(), apps);
     }
 }

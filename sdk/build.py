@@ -53,9 +53,21 @@ def build(folder, out, compiler, json_include):
                 "description": about.get("description", ""), "icon": about.get("icon", ""), "tint": about.get("tint", ""),
                 "permissions": {"hosts": about.get("hosts", []), "lan": about.get("lan", "")},
                 "schema": manifest["schema"], "config": manifest["config"]}
+    # The rest of what a board refuses (AppPackage::readManifest), told here rather than after publishing
+    hosts = manifest["permissions"]["hosts"]
+    if len(hosts) > 8 or not all(re.fullmatch(r"[a-z0-9.-]+", host) for host in hosts):
+        raise SystemExit(f"{folder}/app.json: hosts takes up to 8 names like api.example.com, in lower case and without https://")
+    if not 0 < len(manifest["name"].encode()) <= 32:
+        raise SystemExit(f"{folder.name}: the app's name() may have up to 32 bytes")
+    if len(json.dumps(manifest["config"], ensure_ascii=False, separators=(",", ":")).encode()) > 1500:
+        raise SystemExit(f"{folder.name}: the settings' defaults are too large")
+    if len(manifest["schema"]) > 32:
+        raise SystemExit(f"{folder.name}: an app may have up to 32 settings")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", manifest["id"]):
         raise SystemExit(f"{folder.name}: the app's id() may only have a-z, 0-9 and -, and at most 32 of them")
     lan = manifest["permissions"]["lan"]
+    if lan and manifest["config"].get(lan):
+        raise SystemExit(f"{folder.name}: the setting {lan} has to be empty at first, as the user gives the address")
     if lan and not any(field["key"] == lan and field["type"] == "text" for field in manifest["schema"]):
         raise SystemExit(f"{folder}/app.json: lan has to name a text setting, which {lan} isn't")
 
@@ -94,4 +106,6 @@ if __name__ == "__main__":
     parser.add_argument("folders", nargs="*", type=Path)
     parser.add_argument("--out", type=Path, default=root / "apps/dist")
     options = parser.parse_args()
-    build_all([folder.resolve() for folder in options.folders] or own_apps(), options.out)
+    # Windows' shells pass on apps/* as it is. Either way it may match other files as well
+    folders = [match for given in options.folders for match in (sorted(given.parent.glob(given.name)) if "*" in given.name else [given])]
+    build_all([folder.resolve() for folder in folders if len(folders) == 1 or (folder / "app.json").exists()] or own_apps(), options.out)

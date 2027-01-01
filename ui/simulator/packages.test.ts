@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {readdirSync, readFileSync} from 'node:fs'
 import path from 'node:path'
 import {describe, expect, it} from 'vitest'
 import {picture, start} from './panel'
@@ -67,10 +67,12 @@ describe('installing', () => {
 
     it('refuses what does not run, and keeps what was there', async () => {
         const panel = await start('clock')
-        const nothing = Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])
+        const empty = Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0])
+        const nothing = Buffer.from([...empty, 5, 3, 1, 0, 1]) // only a memory
         expect(install(panel, Buffer.from('nonsense'))).toMatch('Not an app package')
         expect(install(panel, pack({}, nothing))).toMatch("doesn't start")
-        expect(install(panel, pack({}, Buffer.from('nonsense')))).toMatch("doesn't start")
+        expect(install(panel, pack({}, Buffer.from('nonsense')))).toMatch('program is invalid')
+        expect(install(panel, pack({}, empty))).toMatch('program is invalid')
         expect(install(panel, pack({api: '2.0'}))).toMatch('firmware')
         expect(install(panel, pack({id: 'clock'}))).toMatch('part of the firmware')
         expect(app(panel)).toBeUndefined()
@@ -88,9 +90,24 @@ describe('installing', () => {
         expect(install(panel, pack({version: '1.1.0'}))).toMatch("Couldn't be saved")
         expect(remove(panel, 'test')).toMatch("Couldn't be saved")
         expect(app(panel)).toMatchObject({config: {does: 'x'}, package: {version: '1.0.0'}})
+        // Also not which app is shown, or the order
+        panel.matrix._setFaults(0, 0, 0, 0)
+        show(panel, 'weather')
+        panel.matrix._setFaults(0, 0, 0, 1)
+        expect(remove(panel, 'weather')).toMatch("Couldn't be saved")
+        expect(panel.request('describe').active).toBe('weather')
+        expect(list(panel).map(({id}) => id)).toEqual(['clock', 'countdown', 'weather', 'f1', 'text', 'test'])
         panel.matrix._setFaults(0, 0, 0, 0)
         expect(install(panel, pack({version: '1.1.0'}))).toBeNull()
     })
+})
+
+it('has factory packages that run', async () => {
+    const folder = path.join(import.meta.dirname, '../../apps/factory')
+    const files = readdirSync(folder)
+    expect(files.sort()).toEqual(['countdown.tar', 'f1.tar', 'text.tar', 'weather.tar'])
+    const panel = await start('clock')
+    for (const file of files) expect(install(panel, readFileSync(path.join(folder, file)))).toBeNull()
 })
 
 describe('updating', () => {
@@ -144,6 +161,22 @@ describe('updating', () => {
         expect(install(panel, pack(), 'someone/else')).toBeNull()
         expect(app(panel)).toMatchObject({config: {url: ''}, package: {source: 'someone/else'}})
         expect(app(panel)!.package.previousVersion).toBeUndefined()
+    })
+})
+
+describe('trusting an app', () => {
+    it('takes a minute on the panel, not just in memory', async () => {
+        const panel = await start('clock')
+        install(panel)
+        install(panel, pack({version: '1.1.0'}))
+        // Loads it, without showing it
+        configure(panel, {url: ''})
+        run(panel, 0, 61_000)
+        show(panel)
+        panel.frame({ms: 62_000})
+        configure(panel, {does: 'abort'})
+        run(panel, 62_016)
+        expect(app(panel)!.package.version).toBe('1.0.0')
     })
 })
 
@@ -226,6 +259,30 @@ describe('an app that misbehaves', () => {
         expect(configure(panel, {does: 'fine'}).does).toBe('fine')
     })
 
+    it('works again once the setting that stopped it is corrected', async () => {
+        const panel = await start('clock')
+        install(panel)
+        configure(panel, {does: 'abort', url: 'kept'})
+        show(panel)
+        run(panel)
+        expect(app(panel)!.package.problem).toBeTruthy()
+        // Not with one that stops it as well
+        expect(() => configure(panel, {does: 'loop in settings'})).toThrow()
+        expect(app(panel)).toMatchObject({config: {does: 'abort'}, package: {problem: expect.any(String)}})
+        expect(configure(panel, {does: ''})).toMatchObject({does: '', url: 'kept'})
+        run(panel, 400)
+        expect(app(panel)!.package.problem).toBeUndefined()
+    })
+
+    it('is stopped when it asks for too much at once', async () => {
+        const panel = await start('clock')
+        install(panel)
+        configure(panel, {does: 'ask forever'})
+        show(panel)
+        run(panel)
+        expect(app(panel)!.package.problem).toMatch('too many requests')
+    })
+
     it('draws nothing by drawing far away', async () => {
         const panel = await start('clock')
         install(panel)
@@ -270,5 +327,9 @@ describe('the network', () => {
         install(panel)
         expect(() => configure(panel, {does: 'own host'})).toThrow()
         expect(app(panel)!.config.host).toBe('')
+        // Not even by leaving something out of what was typed
+        expect(() => configure(panel, {does: 'own host', host: '192.168.1.100'})).toThrow()
+        expect(app(panel)!.config.host).toBe('')
+        expect(configure(panel, {does: '', host: '192.168.1.100'}).host).toBe('192.168.1.100')
     })
 })

@@ -10,8 +10,8 @@
 #include "apps/PsramJson.h"
 #include "display/Text.h"
 
-// Settings file: {"active": "clock", "apps": {"clock": {...settings}, "text": {...}}}
-// Registry: {"factory": ["text", ...], "files": 12, "repositories": ["owner/name"], "removed": {"id": "source"},
+// Settings file: {"active": "clock", "apps": {"clock": {...settings}, "text": {...}}, "sources": {"text": "owner/name"}}
+// Registry: {"factory": ["text", ...], "files": 12, "repositories": ["owner/name"],
 //   "apps": [{"id", "file", "source", "trial", "crashes", "previous": {"file", "version", "config"}}]}
 
 #ifndef APPS_GITHUB_REPO
@@ -31,8 +31,11 @@ namespace {
 
     constexpr int MaxFailures = 3;
     constexpr int MaxCrashes = 2;
-    /// An app that ran for this long works
+    /// An updated app that was shown for this long works
     constexpr uint32_t ProvenAfterMs = 60 * 1000;
+    /// One that crashed the board has to do so for longer, or a crash every few minutes would go on forever
+    constexpr uint32_t TrustedAfterMs = 60 * 60 * 1000;
+    constexpr uint32_t MemoryRetryMs = 5000;
 
     /// A package in memory
     struct Package {
@@ -79,7 +82,7 @@ AppManager::Entry::Entry() : config(PsramJson::allocator()) {
 }
 
 AppManager::AppManager(const char* settingsFile, const char* registryFile)
-    : _settingsFile(settingsFile), _registryFile(registryFile), _settings(PsramJson::allocator()), _removed(PsramJson::allocator()) {}
+    : _settingsFile(settingsFile), _registryFile(registryFile), _settings(PsramJson::allocator()), _sources(PsramJson::allocator()) {}
 
 void AppManager::add(App& app) {
     auto entry = std::make_unique<Entry>();
@@ -96,12 +99,16 @@ void AppManager::begin() {
     if (!Storage::load(_settingsFile, doc)) doc.clear();
     _settings.set(doc["apps"].as<JsonObjectConst>());
     if (_settings.isNull()) _settings.to<JsonObject>();
+    _sources.set(doc["sources"].as<JsonObjectConst>());
+    if (_sources.isNull()) _sources.to<JsonObject>();
     for (const auto& entry : _entries) {
         AppSettings settings = AppSettings::write(_settings[entry->id()].as<JsonObjectConst>());
         entry->builtIn->settings(settings);
     }
 
+    const bool hadRegistry = Storage::exists(_registryFile);
     loadRegistry();
+    if (hadRegistry && _factoryInstalled.empty() && _entries.size() == 1) recoverRegistry();
     installFactoryApps();
     if (const std::string crashed = CrashGuard::takeCrashed(); !crashed.empty()) {
         if (Entry* entry = find(crashed); entry && !entry->builtIn) {
@@ -130,7 +137,6 @@ void AppManager::loadRegistry() {
 
     for (const JsonVariantConst id : doc["factory"].as<JsonArrayConst>()) _factoryInstalled.emplace_back(id | "");
     for (const JsonVariantConst name : doc["repositories"].as<JsonArrayConst>()) _repositories.emplace_back(name | "");
-    _removed.set(doc["removed"]);
     _lastFile = doc["files"] | 0u;
     for (const JsonObjectConst saved : doc["apps"].as<JsonArrayConst>()) {
         auto entry = std::make_unique<Entry>();
@@ -159,8 +165,31 @@ void AppManager::loadRegistry() {
             unknown.settings["schema"].to<JsonArray>();
             entry->manifest = std::move(unknown);
             entry->problem = problem;
+            entry->broken = true;
         }
-        fillConfig(entry->manifest, _settings[id].as<JsonObjectConst>(), entry->config);
+        fillConfig(entry->manifest, settingsOf(id, entry->source), entry->config);
+        _entries.push_back(std::move(entry));
+    }
+}
+
+void AppManager::recoverRegistry() {
+    LOGF("Apps: the list of installed apps can't be read, looking for their packages\n");
+    for (const std::string& file : Storage::listFiles("app-")) {
+        // "/app-ID-NUMBER.tar": the highest number is the newest
+        const size_t dash = file.rfind('-');
+        const auto number = static_cast<uint32_t>(strtoul(file.c_str() + dash + 1, nullptr, 10));
+        auto entry = std::make_unique<Entry>();
+        const Package package = readPackage({}, file, AppPackage::MaxManifestSize);
+        if (!package.data || AppPackage::readManifest(package.data, package.size, entry->manifest)) continue;
+        _lastFile = std::max(_lastFile, number);
+        const std::string id = entry->manifest.id;
+        if (const Entry* known = find(id)) {
+            if (known->builtIn || strtoul(known->file.c_str() + known->file.rfind('-') + 1, nullptr, 10) > number) continue;
+            _entries.erase(std::find_if(_entries.begin(), _entries.end(), [known](const auto& other) { return other.get() == known; }));
+        }
+        entry->file = file;
+        entry->source = _sources[id] | (factoryApp(id) ? APPS_GITHUB_REPO : "");
+        fillConfig(entry->manifest, settingsOf(id, entry->source), entry->config);
         _entries.push_back(std::move(entry));
     }
 }
@@ -180,7 +209,7 @@ void AppManager::installFactoryApps() {
             snprintf(file, sizeof(file), "/app-%s-%u.tar", app->id, static_cast<unsigned>(++_lastFile));
             // Without storage it runs from the firmware, until the next start tries again
             if (Storage::saveFile(file, app->data, app->size)) entry->file = file;
-            fillConfig(entry->manifest, _settings[app->id].as<JsonObjectConst>(), entry->config);
+            fillConfig(entry->manifest, settingsOf(app->id, entry->source), entry->config);
             const bool saved = !entry->file.empty();
             _entries.push_back(std::move(entry));
             if (!saved) continue;
@@ -215,7 +244,7 @@ bool AppManager::step(const uint32_t nowMs) {
         for (const auto& entry : _entries) {
             if (!entry->program || entry->token != answer.app) continue;
             cameIn = true;
-            if (!entry->program->answer(answer.request, answer.status, answer.content.get())) failed(*entry, entry->program->problem());
+            if (!entry->program->answer(answer.request, answer.status, answer.content ? &answer.content->doc : nullptr)) failed(*entry, entry->program->problem());
         }
     }
 
@@ -223,16 +252,23 @@ bool AppManager::step(const uint32_t nowMs) {
     if (!entry || !entry->problem.empty()) return cameIn;
     if (!_showing && entry == _active) show(*entry);
     if (!entry->program) return cameIn;
-    if (!entry->program->step(nowMs)) {
-        failed(*entry, entry->program->problem());
-    } else if (static_cast<int32_t>(nowMs - entry->startedMs) > static_cast<int32_t>(ProvenAfterMs)) {
-        // Signed: one that was started just now may be a moment newer than the frame
-        _registryChanged |= entry->onTrial || entry->crashes > 0;
-        entry->onTrial = false;
-        entry->crashes = 0;
-        entry->failures = 0;
-    }
+    if (!entry->program->step(nowMs)) failed(*entry, entry->program->problem());
     return cameIn;
+}
+
+void AppManager::proveItself(Entry& entry, const uint32_t nowMs) {
+    // Not the time it was away, or that something else held up the panel
+    entry.ranMs += std::min<uint32_t>(nowMs - entry.lastFrameMs, 100);
+    entry.lastFrameMs = nowMs;
+    if (entry.ranMs > ProvenAfterMs) {
+        _registryChanged |= entry.onTrial;
+        entry.onTrial = false;
+        entry.failures = 0;
+    }
+    if (entry.ranMs > TrustedAfterMs) {
+        _registryChanged |= entry.crashes > 0;
+        entry.crashes = 0;
+    }
 }
 
 void AppManager::render(IDisplay& display, const uint32_t nowMs) {
@@ -250,12 +286,16 @@ void AppManager::render(IDisplay& display, const uint32_t nowMs) {
         // One that fails is started again right away, so the panel doesn't go dark. Ends when it's given up on
         while (entry && !entry->builtIn && entry->problem.empty()) {
             if (!_showing) show(*entry);
+            if (entry->waiting) break;
             if (!entry->program) continue;
-            if (entry->program->render(display, nowMs)) break;
+            if (entry->program->render(display, nowMs)) {
+                proveItself(*entry, nowMs);
+                break;
+            }
             failed(*entry, entry->program->problem());
             display.clear();
         }
-        if (entry && !entry->problem.empty()) drawProblem(display, *entry);
+        if (entry && (!entry->problem.empty() || entry->waiting)) drawProblem(display, *entry);
         display.present();
         settle = _registryChanged || !_toRollBack.empty();
     }
@@ -263,6 +303,10 @@ void AppManager::render(IDisplay& display, const uint32_t nowMs) {
 }
 
 void AppManager::drawProblem(IDisplay& display, const Entry& entry) const {
+    if (entry.waiting) {
+        drawLines(display, {{entry.name(), Colors::White}, {"Waiting for memory", Colors::Gray}});
+        return;
+    }
     drawLines(display, {{entry.name(), Colors::White}, {"has stopped", Colors::White}, {"See Apps in the", Colors::Gray}, {"web UI", Colors::Gray}});
 }
 
@@ -307,6 +351,8 @@ void AppManager::makeRoom(const Entry& keep) {
 }
 
 bool AppManager::start(Entry& entry) {
+    if (entry.waiting && static_cast<int32_t>(millis() - entry.retryMs) < 0) return false;
+    entry.waiting = false;
     makeRoom(entry);
     const Package package = readPackage(entry.id(), entry.file);
     AppManifest manifest;
@@ -314,25 +360,32 @@ bool AppManager::start(Entry& entry) {
     const char* problem = package.data ? AppPackage::read(package.data, package.size, manifest, code) : "Its package can't be read";
     if (problem) {
         entry.problem = problem;
+        entry.broken = true;
         return false;
     }
 
     const uint32_t token = ++_lastToken;
     std::string reason;
+    bool outOfMemory = false;
     entry.token = token;
     entry.program = WasmApp::load(entry.id(), code, [this, &entry, token](const char* request, const size_t length) {
         return _network.ask(token, request, length, [&entry](const std::string& url) {
             const AppPermissions& permissions = entry.manifest.permissions;
             return permissions.allows(url, permissions.lan.empty() ? "" : entry.config[permissions.lan] | "");
         });
-    }, reason);
+    }, reason, outOfMemory);
+    if (!entry.program && outOfMemory) {
+        entry.waiting = true;
+        entry.retryMs = millis() + MemoryRetryMs;
+        return false;
+    }
     if (!entry.program) {
         failed(entry, reason);
         return false;
     }
-    entry.startedMs = millis();
-    entry.shownMs = entry.startedMs;
-    return configure(entry, _settings[entry.id()].as<JsonObjectConst>());
+    entry.shownMs = millis();
+    entry.ranMs = 0;
+    return configure(entry, settingsOf(entry.manifest.id, entry.source));
 }
 
 void AppManager::stop(Entry& entry) {
@@ -355,7 +408,7 @@ void AppManager::show(Entry& entry) {
         entry.builtIn->activate();
     } else {
         if (!entry.program && !start(entry)) return;
-        entry.shownMs = millis();
+        entry.shownMs = entry.lastFrameMs = millis();
         if (!entry.program->activate()) return failed(entry, entry.program->problem());
     }
     _showing = true;
@@ -373,6 +426,17 @@ void AppManager::switchTo(Entry* entry) {
     if (_active) LOGF("Active app: %s\n", _active->id());
 }
 
+JsonObjectConst AppManager::settingsOf(const std::string& id, const std::string& source) const {
+    // Firmware from before there were packages didn't note a source: its apps are the official ones now
+    if (source != (_sources[id] | APPS_GITHUB_REPO)) return {};
+    return _settings[id];
+}
+
+void AppManager::setSettings(const std::string& id, const std::string& source, const JsonObjectConst config) {
+    _settings[id].set(config);
+    _sources[id] = source;
+}
+
 bool AppManager::configure(Entry& entry, const JsonObjectConst changes) {
     JsonDocument applied(PsramJson::allocator());
     if (!entry.program->configure(changes, applied)) {
@@ -387,12 +451,12 @@ bool AppManager::configure(Entry& entry, const JsonObjectConst changes) {
         if (value.is<JsonObjectConst>() || value.is<JsonArrayConst>()) continue;
         config[key] = value;
     }
-    // The network address is a permission that the user gives by typing it in. The app may tidy it up, not
-    // make up another one
+    // The network address is a permission that the user gives by typing it in. The app may clean that up in
+    // one way only, so that it can't make up another one
     const std::string& lan = entry.manifest.permissions.lan;
     if (!lan.empty()) {
         const std::string_view host = config[lan] | "";
-        if (host != (entry.config[lan] | "") && std::string_view(changes[lan] | "").find(host) == std::string_view::npos) {
+        if (host != (entry.config[lan] | "") && host != (changes[lan] | "") && host != AppPackage::hostName(changes[lan] | "")) {
             failed(entry, "It changed its network address by itself");
             return false;
         }
@@ -416,9 +480,10 @@ AppManager::Result AppManager::activate(const std::string_view id) {
         if (!entry) return Result::UnknownApp;
         if (!entry->builtIn) {
             recovered = entry->crashes > 0;
-            entry->problem.clear();
+            if (!entry->broken) entry->problem.clear();
             entry->failures = 0;
             entry->crashes = 0;
+            entry->waiting = false;
         }
         switchTo(entry);
     }
@@ -440,9 +505,31 @@ AppManager::Result AppManager::setConfig(const std::string_view id, const JsonOb
             _settings[id].set(result);
         } else {
             if (!_allowed) return Result::NotYet;
-            if (!entry->problem.empty() || (!entry->program && !start(*entry)) || !configure(*entry, config)) return Result::Failed;
+            if (entry->broken) return Result::Failed;
+            if (entry->problem.empty()) {
+                if ((!entry->program && !start(*entry)) || !configure(*entry, config)) return Result::Failed;
+            } else {
+                // Not started with the old settings first, as those may be what stops it
+                const std::string key(id), problem = entry->problem;
+                JsonDocument before(PsramJson::allocator()), merged(PsramJson::allocator());
+                before.set(settingsOf(key, entry->source));
+                merged.set(before);
+                for (const JsonPairConst change : config) merged[change.key()] = change.value();
+                setSettings(key, entry->source, merged.as<JsonObjectConst>());
+                entry->problem.clear();
+                entry->failures = 0;
+                if (!start(*entry)) {
+                    setSettings(key, entry->source, before.as<JsonObjectConst>());
+                    stop(*entry);
+                    entry->waiting = false;
+                    entry->problem = problem;
+                    return Result::Failed;
+                }
+                entry->crashes = 0;
+                _registryChanged = true;
+            }
             result.set(entry->config.as<JsonObjectConst>());
-            _settings[id].set(entry->config);
+            setSettings(std::string(id), entry->source, entry->config.as<JsonObjectConst>());
         }
     }
     return saveSettings() ? Result::Ok : Result::NotSaved;
@@ -455,16 +542,15 @@ void AppManager::refresh(const std::string_view id) {
 }
 
 std::unique_ptr<AppManager::Entry> AppManager::exchange(const std::string_view id, std::unique_ptr<Entry> next,
-                                                        const bool passOnSettings, const JsonDocument* settings) {
+                                                        const JsonDocument* settings) {
     std::lock_guard lock(_mutex);
     const std::string key(id);
     const auto place = std::find_if(_entries.begin(), _entries.end(), [&key](const auto& entry) { return key == entry->id(); });
     const bool wasActive = place != _entries.end() && place->get() == _active;
     if (place != _entries.end()) stop(**place);
 
-    if (settings) _settings[key].set(*settings);
-    else if (!passOnSettings) _settings.remove(key);
-    if (next) fillConfig(next->manifest, _settings[key].as<JsonObjectConst>(), next->config);
+    if (settings && next) setSettings(key, next->source, settings->as<JsonObjectConst>());
+    if (next) fillConfig(next->manifest, settingsOf(key, next->source), next->config);
 
     std::unique_ptr<Entry> old;
     Entry* active = next.get();
@@ -502,19 +588,21 @@ const char* AppManager::install(const uint8_t* data, const size_t size, const st
         // Tried before anything is changed. It can't reach the network yet
         makeRoom(*next);
         std::string reason;
-        if (!WasmApp::load(id.c_str(), code, [](const char*, size_t) { return 0; }, reason)) {
+        bool outOfMemory = false;
+        // Under another name: if this crashes the board, the installed version isn't to blame
+        if (!WasmApp::load(("new " + id).c_str(), code, [](const char*, size_t) { return 0; }, reason, outOfMemory)) {
             LOGF("Apps: %s wasn't installed: %s\n", id.c_str(), reason.c_str());
-            return "The app doesn't start on this controller";
+            return outOfMemory ? "Not enough memory to try the app, show the clock and try again" : "The app doesn't start on this controller";
         }
         if (current) oldFile = current->file;
     }
 
     // Previous versions only stay for as long as there is room for them
     while (Storage::freeBytes() < size + ReservedStorage) {
-        const auto droppable = std::find_if(_entries.begin(), _entries.end(), [](const auto& entry) { return entry->previous && !entry->onTrial; });
-        if (droppable == _entries.end()) return "Not enough storage, remove an app first";
         {
             std::lock_guard lock(_mutex);
+            const auto droppable = std::find_if(_entries.begin(), _entries.end(), [](const auto& entry) { return entry->previous && !entry->onTrial; });
+            if (droppable == _entries.end()) return "Not enough storage, remove an app first";
             (*droppable)->previous.reset();
         }
         if (!saveRegistry()) return "Couldn't be saved, see the Status page";
@@ -527,15 +615,11 @@ const char* AppManager::install(const uint8_t* data, const size_t size, const st
     next->file = file;
     next->source = source;
 
-    bool sameSource;
-    JsonDocument oldSettings(PsramJson::allocator());
     {
         std::lock_guard lock(_mutex);
         const Entry* current = find(id);
-        sameSource = current ? current->source == source : _removed[id].isNull() || source == (_removed[id] | "");
-        oldSettings.set(_settings[id]);
         // Without a package of its own there is nothing to go back to, nor from one that doesn't run
-        if (current && sameSource && !current->file.empty() && current->problem.empty()) {
+        if (current && current->source == source && !current->file.empty() && current->problem.empty()) {
             next->onTrial = true;
             next->previous = std::make_unique<Previous>();
             next->previous->file = current->file;
@@ -543,14 +627,21 @@ const char* AppManager::install(const uint8_t* data, const size_t size, const st
             next->previous->config.set(current->config);
         }
     }
-    std::unique_ptr<Entry> old = exchange(id, std::move(next), sameSource, nullptr);
+    std::unique_ptr<Entry> old = exchange(id, std::move(next), nullptr);
     if (!saveRegistry()) {
         // The file still says the old one is installed
-        exchange(id, std::move(old), true, &oldSettings);
+        exchange(id, std::move(old), nullptr);
         deleteUnusedPackages();
         return "Couldn't be saved, see the Status page";
     }
-    _removed.remove(id);
+    {
+        // Those from another repository. If this isn't saved, they still aren't passed on: see settingsOf()
+        std::lock_guard lock(_mutex);
+        if (settingsOf(id, source).isNull()) {
+            _settings.remove(id);
+            _sources[id] = source;
+        }
+    }
     if (!saveSettings()) LOGF("Apps: couldn't save the settings\n");
     deleteUnusedPackages();
     LOGF("Apps: installed %s\n", id.c_str());
@@ -575,12 +666,13 @@ const char* AppManager::rollBack(const std::string_view idView) {
 
     JsonDocument newerSettings(PsramJson::allocator());
     newerSettings.set(_settings[id]);
-    std::unique_ptr<Entry> old = exchange(id, std::move(next), true, &settings);
-    if (!saveRegistry()) {
-        exchange(id, std::move(old), true, &newerSettings);
+    std::unique_ptr<Entry> old = exchange(id, std::move(next), &settings);
+    // The settings first: the newer version reads the older ones, but maybe not the other way round
+    if (!saveSettings() || !saveRegistry()) {
+        exchange(id, std::move(old), &newerSettings);
+        if (!saveSettings()) LOGF("Apps: couldn't save the settings\n");
         return "Couldn't be saved, see the Status page";
     }
-    if (!saveSettings()) LOGF("Apps: couldn't save the settings\n");
     deleteUnusedPackages();
     return nullptr;
 }
@@ -588,20 +680,42 @@ const char* AppManager::rollBack(const std::string_view idView) {
 const char* AppManager::remove(const std::string_view idView, const bool withSettings) {
     const std::string id(idView);
     std::lock_guard changing(_changing);
+    std::unique_ptr<Entry> old;
+    size_t position;
+    bool wasActive;
     {
         std::lock_guard lock(_mutex);
-        const Entry* entry = find(id);
-        if (!entry) return "unknown app";
-        if (entry->builtIn) return "This app is part of the firmware";
-        if (!withSettings) _removed[id] = entry->source;
+        const auto place = std::find_if(_entries.begin(), _entries.end(), [&id](const auto& entry) { return id == entry->id(); });
+        if (place == _entries.end()) return "unknown app";
+        if ((*place)->builtIn) return "This app is part of the firmware";
+        position = place - _entries.begin();
+        wasActive = place->get() == _active;
+        stop(**place);
+        old = std::move(*place);
+        _entries.erase(place);
+        if (wasActive) {
+            _active = _entries.front().get();
+            _showing = false;
+        }
     }
-    JsonDocument settings(PsramJson::allocator());
-    settings.set(_settings[id]);
-    std::unique_ptr<Entry> old = exchange(id, nullptr, !withSettings, nullptr);
     if (!saveRegistry()) {
-        exchange(id, std::move(old), true, &settings);
-        _removed.remove(id);
+        std::lock_guard lock(_mutex);
+        Entry* restored = old.get();
+        _entries.insert(_entries.begin() + static_cast<std::ptrdiff_t>(position), std::move(old));
+        if (wasActive) {
+            _active = restored;
+            _showing = false;
+        }
         return "Couldn't be saved, see the Status page";
+    }
+    {
+        std::lock_guard lock(_mutex);
+        if (withSettings) {
+            _settings.remove(id);
+            _sources.remove(id);
+        } else {
+            _sources[id] = old->source;
+        }
     }
     if (!saveSettings()) LOGF("Apps: couldn't save the settings\n");
     deleteUnusedPackages();
@@ -679,17 +793,17 @@ void AppManager::snapshotSettings(JsonDocument& doc) const {
     JsonObject apps = doc["apps"].to<JsonObject>();
     apps.set(_settings.as<JsonObjectConst>());
     for (const auto& entry : _entries) {
-        if (!entry->builtIn) {
-            apps[entry->id()].set(entry->config);
-            continue;
-        }
+        if (!entry->builtIn) continue;
         AppSettings values = AppSettings::read(apps[entry->id()].to<JsonObject>());
         entry->builtIn->settings(values);
     }
+    doc["sources"] = _sources;
     // The apps that were removed go first when there are too many settings to keep
-    for (const JsonPairConst removed : _removed.as<JsonObjectConst>()) {
+    for (const JsonPairConst saved : _settings.as<JsonObjectConst>()) {
         if (measureJson(doc) <= MaxSettingsSize) break;
-        apps.remove(removed.key());
+        if (find(saved.key().c_str())) continue;
+        apps.remove(saved.key());
+        doc["sources"].remove(saved.key());
     }
 }
 
@@ -699,7 +813,6 @@ void AppManager::snapshotRegistry(JsonDocument& doc) const {
     JsonArray repositories = doc["repositories"].to<JsonArray>();
     for (const std::string& name : _repositories) repositories.add(name);
     doc["files"] = _lastFile;
-    doc["removed"] = _removed;
     JsonArray apps = doc["apps"].to<JsonArray>();
     for (const auto& entry : _entries) {
         // One that runs from the firmware is tried again at the next start

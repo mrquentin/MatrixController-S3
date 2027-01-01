@@ -143,12 +143,18 @@ const APP = 'app ';
 export const appForm = (id: string) => open<AppConfig>(APP + id);
 export const settingsForm = open<SystemConfig>('settings');
 
-// Drops the forms of apps that other firmware no longer has. Nobody can get to their edits anymore
+// Drops an app's form, with its edits
+export function dropAppForm(app: string): void {
+    const id = APP + app;
+    forms.delete(id);
+    untrackEdits.get(id)?.();
+    untrackEdits.delete(id);
+}
+
+// Drops the forms of apps that were removed, or that other firmware no longer has. Nobody can get to their
+// edits anymore
 export function keepAppForms(ids: string[]): void {
     for (const id of [...forms.keys()]) {
-        if (!id.startsWith(APP) || ids.includes(id.slice(APP.length))) continue;
-        forms.delete(id);
-        untrackEdits.get(id)?.();
-        untrackEdits.delete(id);
+        if (id.startsWith(APP) && !ids.includes(id.slice(APP.length))) dropAppForm(id.slice(APP.length));
     }
 }

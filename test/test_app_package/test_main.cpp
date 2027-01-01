@@ -28,7 +28,10 @@ namespace {
         tar.insert(tar.end(), content.begin(), content.end());
         tar.resize((tar.size() + 511) / 512 * 512);
     }
-    Bytes package(const std::string& manifest, const std::string& code = "program") {
+    /// The smallest program that passes: a memory of one page
+    const std::string Program("\0asm\1\0\0\0" "\5\3\1\0\1", 13);
+
+    Bytes package(const std::string& manifest, const std::string& code = Program) {
         Bytes tar;
         add(tar, "manifest.json", manifest);
         add(tar, "app.wasm", code);
@@ -58,13 +61,14 @@ void tearDown() {}
 void test_reads_a_package() {
     AppManifest manifest;
     AppPackage::Code code;
-    const Bytes tar = package(Manifest, "program");
+    const Bytes tar = package(Manifest);
     TEST_ASSERT_NULL(read(tar, manifest, code));
     TEST_ASSERT_EQUAL_STRING("demo", manifest.id.c_str());
     TEST_ASSERT_EQUAL_STRING("1.2.3", manifest.version.c_str());
     TEST_ASSERT_EQUAL_STRING("host", manifest.permissions.lan.c_str());
     TEST_ASSERT_EQUAL(1, manifest.settings["schema"].size());
-    TEST_ASSERT_EQUAL_STRING("program", std::string(reinterpret_cast<const char*>(code.data), code.size).c_str());
+    TEST_ASSERT_EQUAL(Program.size(), code.size);
+    TEST_ASSERT_EQUAL_MEMORY(Program.data(), code.data, code.size);
     // The manifest alone, from the start of the file
     TEST_ASSERT_NULL(AppPackage::readManifest(tar.data(), 1024, manifest));
 }
@@ -91,15 +95,15 @@ void test_refuses_other_contents() {
     TEST_ASSERT_NOT_NULL(problem(link));
     Bytes folder;
     add(folder, "manifest.json", Manifest, '0', "..");
-    add(folder, "app.wasm", "x");
+    add(folder, "app.wasm", Program);
     TEST_ASSERT_NOT_NULL(problem(folder));
     Bytes order;
-    add(order, "app.wasm", "x");
+    add(order, "app.wasm", Program);
     add(order, "manifest.json", Manifest);
     TEST_ASSERT_NOT_NULL(problem(order));
     Bytes more;
     add(more, "manifest.json", Manifest);
-    add(more, "app.wasm", "x");
+    add(more, "app.wasm", Program);
     add(more, "extra", "x");
     TEST_ASSERT_NOT_NULL(problem(more));
 }
@@ -115,6 +119,30 @@ void test_refuses_invalid_manifests() {
         with("{\"host\":\"\"}", "{\"host\":\"192.168.1.1\"}"), with("{\"host\":\"\"}", "{}"),
     };
     for (const std::string& manifest : manifests) TEST_ASSERT_NOT_NULL_MESSAGE(problem(package(manifest)), manifest.c_str());
+}
+
+void test_refuses_programs_that_get_around_the_limits() {
+    const auto with = [](const char* bytes, const size_t size) { return problem(package(Manifest, Program + std::string(bytes, size))); };
+    TEST_ASSERT_NULL(with("\7\5\1\1x\0\0", 7));
+    // A start function, and names that the runtime calls by itself
+    TEST_ASSERT_NOT_NULL(with("\10\1\0", 3));
+    TEST_ASSERT_NOT_NULL(with("\7\26\1\22__post_instantiate\0\0", 24));
+    TEST_ASSERT_NOT_NULL(with("\7\25\1\21__wasm_call_ctors\0\0", 23));
+    // Sections that don't fit
+    TEST_ASSERT_NOT_NULL(with("\7\177", 2));
+    TEST_ASSERT_NOT_NULL(with("\7\5\1\177x\0\0", 7));
+    TEST_ASSERT_NOT_NULL(with("\7\377\377\377\377\377\377", 7));
+    const std::string header("\0asm\1\0\0\0", 8);
+    for (const std::string& program : {std::string(), std::string("nonsense"), header, header + std::string("\5\3\1\0\11", 5), header + std::string("\5\6\1\0\377\377\3\0", 8)}) {
+        TEST_ASSERT_NOT_NULL(problem(package(Manifest, program)));
+    }
+}
+
+void test_host_names() {
+    for (const char* text : {"192.168.1.20", "  192.168.1.20\t", "http://192.168.1.20:10101/", "192.168.1.20/a:b"}) {
+        TEST_ASSERT_EQUAL_STRING("192.168.1.20", AppPackage::hostName(text).c_str());
+    }
+    TEST_ASSERT_EQUAL_STRING("", AppPackage::hostName("  ").c_str());
 }
 
 void test_allows_only_the_listed_hosts() {
@@ -159,6 +187,8 @@ int main() {
     RUN_TEST(test_refuses_damaged_packages);
     RUN_TEST(test_refuses_other_contents);
     RUN_TEST(test_refuses_invalid_manifests);
+    RUN_TEST(test_refuses_programs_that_get_around_the_limits);
+    RUN_TEST(test_host_names);
     RUN_TEST(test_allows_only_the_listed_hosts);
     RUN_TEST(test_allows_the_host_that_the_user_typed);
     RUN_TEST(test_repository_names);

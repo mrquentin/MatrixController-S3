@@ -200,6 +200,7 @@ export interface CatalogApp {
     // The newest that this firmware runs, null when it needs newer firmware
     version: string | null;
     size?: number;
+    sha256?: string;
     permissions?: AppPermissions;
 }
 
