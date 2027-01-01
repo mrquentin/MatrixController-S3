@@ -21,7 +21,7 @@
 namespace {
     // Emscripten's stack is in the app's memory. This one is for the runtime's own frames
     constexpr uint32_t StackSize = 16 * 1024;
-    constexpr const char* NotEnoughMemory = "Not enough memory";
+    using AppPackage::NotEnoughMemory;
     constexpr size_t MaxResult = 16 * 1024;
     constexpr size_t MaxValues = 8000;
 

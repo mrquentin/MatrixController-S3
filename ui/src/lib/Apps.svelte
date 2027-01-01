@@ -53,7 +53,7 @@
 
 {#if openApp}
     <div in:push={{ direction: 1 }}>
-        {#key openApp.id}
+        {#key `${openApp.id} ${openApp.package?.source}`}
             <AppDetail app={openApp} active={apps?.active === openApp.id} failure={shownFailure} onRetry={retry}
                        onActivate={() => appsStore.activate(openApp)} onBack={() => open(null)} manage={!!config}/>
         {/key}

@@ -41,7 +41,7 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
         if (!sendFailure(request, apps.activate(id))) sendOk(request);
     });
 
-    // Body: {"id": "clock", "config": {...}}. Responds with the settings the app actually applied
+    // Body: {"id": "clock", "config": {...}}, for an installed app maybe with its "source". Responds with the settings the app actually applied
     server.on("/api/apps/config", HTTP_POST, [&apps](AsyncWebServerRequest* request, JsonVariant& json) {
         LOGF("Request to %s\n", request->url().c_str());
         const char* id = json["id"];
@@ -52,6 +52,6 @@ void addAppRoutes(AsyncWebServer& server, AppManager& apps) {
         }
 
         JsonDocument doc;
-        if (!sendFailure(request, apps.setConfig(id, config, doc["config"].to<JsonObject>()))) sendJson(request, doc);
+        if (!sendFailure(request, apps.setConfig(id, config, doc["config"].to<JsonObject>(), json["source"]))) sendJson(request, doc);
     });
 }

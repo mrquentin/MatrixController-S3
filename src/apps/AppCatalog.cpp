@@ -67,7 +67,7 @@ bool AppCatalog::refresh() {
 }
 
 bool AppCatalog::install(const std::string& repository, const std::string& id, const std::string& version,
-                          const std::string& sha256) {
+                          const std::string& sha256, const AppPermissions& permissions) {
     {
         std::lock_guard lock(_mutex);
         if (_busy) return false;
@@ -76,6 +76,7 @@ bool AppCatalog::install(const std::string& repository, const std::string& id, c
         _id = id;
         _version = version;
         _sha256 = sha256;
+        _permissions = permissions;
         _error.clear();
     }
     return start();
@@ -96,18 +97,20 @@ void AppCatalog::entry(void* self) {
 
 void AppCatalog::run() {
     std::string repository, id, version, sha256;
+    AppPermissions permissions;
     {
         std::lock_guard lock(_mutex);
         repository = _repository;
         id = _id;
         version = _version;
         sha256 = _sha256;
+        permissions = _permissions;
     }
 
     std::string error;
     if (!id.empty()) {
         try {
-            error = download(repository, id, version, sha256);
+            error = download(repository, id, version, sha256, permissions);
         } catch (const std::bad_alloc&) {
             error = "Not enough memory";
         }
@@ -163,7 +166,7 @@ void AppCatalog::readIndex(const std::string& name) {
 }
 
 std::string AppCatalog::download(const std::string& repository, const std::string& id, const std::string& version,
-                          const std::string& sha256) {
+                          const std::string& sha256, const AppPermissions& permissions) {
     CatalogIndex::Download wanted;
     {
         std::lock_guard lock(_mutex);
@@ -171,7 +174,7 @@ std::string AppCatalog::download(const std::string& repository, const std::strin
         if (known == _repositories.end() || !known->index || !CatalogIndex::find(known->index->doc.as<JsonObjectConst>(), id, version, wanted)) {
             return "This version isn't in the repository's list any more";
         }
-        if (wanted.sha256 != sha256) return "The repository has changed this version. Look at it again before you install it";
+        if (wanted.sha256 != sha256 || !(wanted.permissions == permissions)) return "The repository has changed this version. Look at it again before you install it";
     }
 
     HttpRequest request;

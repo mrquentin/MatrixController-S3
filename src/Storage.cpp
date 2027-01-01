@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <Arduino.h>
 #include <LittleFS.h>
@@ -176,11 +177,12 @@ namespace Storage {
         const long length = ftell(file);
         rewind(file);
         const size_t wanted = length > 0 ? std::min(static_cast<size_t>(length), maxSize) : 0;
+        // Until it's read, for when there is no memory for it
+        size = wanted;
         auto* data = wanted > 0 ? static_cast<uint8_t*>(heap_caps_malloc(wanted, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) : nullptr;
-        if (data && fread(data, 1, wanted, file) == wanted) {
-            size = wanted;
-        } else {
+        if (data && fread(data, 1, wanted, file) != wanted) {
             LOGF("Storage: can't read %s\n", path);
+            size = 0;
             free(data);
             data = nullptr;
         }
@@ -199,7 +201,9 @@ namespace Storage {
 
     bool exists(const char* path) {
         std::lock_guard lock(mutex);
-        return isUsable(current) && access((std::string(MountPoint) + path).c_str(), F_OK) == 0;
+        // Not access(), which esp_littlefs doesn't have
+        struct stat file;
+        return isUsable(current) && stat((std::string(MountPoint) + path).c_str(), &file) == 0;
     }
 
     std::vector<std::string> listFiles(const char* prefix) {

@@ -106,6 +106,12 @@ if __name__ == "__main__":
     parser.add_argument("folders", nargs="*", type=Path)
     parser.add_argument("--out", type=Path, default=root / "apps/dist")
     options = parser.parse_args()
-    # Windows' shells pass on apps/* as it is. Either way it may match other files as well
-    folders = [match for given in options.folders for match in (sorted(given.parent.glob(given.name)) if "*" in given.name else [given])]
-    build_all([folder.resolve() for folder in folders if len(folders) == 1 or (folder / "app.json").exists()] or own_apps(), options.out)
+    # Windows' shells pass on apps/* as it is, which may match other files as well
+    folders = [match for given in options.folders for match in (
+        [found for found in sorted(given.parent.glob(given.name)) if (found / "app.json").exists()] if "*" in given.name else [given])]
+    # Other shells have done that already, so only what can't be an app is left out
+    folders = [folder.resolve() for folder in folders if len(folders) == 1 or not (folder.is_file() or folder.name in ("dist", "factory"))]
+    missing = [str(folder) for folder in folders if not (folder / "app.json").exists()]
+    if missing or (options.folders and not folders):
+        raise SystemExit(f"No app.json in {', '.join(missing) or ' '.join(map(str, options.folders))}")
+    build_all(folders or own_apps(), options.out)

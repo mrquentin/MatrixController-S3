@@ -25,9 +25,10 @@ public:
     /// Starts reading every repository's list. Returns false if something is underway.
     bool refresh();
     /// Starts installing this version of an app. Returns false if something is underway. The list has to
-    /// have been read, and the package has to need the permissions given there. sha256 is the package's as
-    /// it was listed when the user agreed: the list may have been read again since.
-    bool install(const std::string& repository, const std::string& id, const std::string& version, const std::string& sha256);
+    /// have been read, and the package has to need the permissions given there. sha256 and
+    /// permissions are as listed when the user agreed: the list may have been read again since.
+    bool install(const std::string& repository, const std::string& id, const std::string& version, const std::string& sha256,
+                 const AppPermissions& permissions);
 
     [[nodiscard]] static const char* official();
     /// Writes {busy, installing, error, repositories: [{name, official, error, checkedSecondsAgo, apps}]}.
@@ -47,7 +48,7 @@ private:
     void run();
     void readIndex(const std::string& name);
     /// Returns why it wasn't installed, empty if it was
-    std::string download(const std::string& repository, const std::string& id, const std::string& version, const std::string& sha256);
+    std::string download(const std::string& repository, const std::string& id, const std::string& version, const std::string& sha256, const AppPermissions& permissions);
 
     AppManager& _apps;
 
@@ -60,6 +61,7 @@ private:
     std::string _id;
     std::string _version;
     std::string _sha256;
+    AppPermissions _permissions;
     /// Why the last install failed
     std::string _error;
 };

@@ -67,7 +67,9 @@ public:
 
     /// Applies and saves settings for the app with this id, then writes the resulting
     /// settings into result. An app that has stopped is started again with them, as they may be why.
-    Result setConfig(std::string_view id, JsonObjectConst config, JsonObject result);
+    /// source, if given, is the repository of the app that the settings are for: nothing is changed if
+    /// another app has taken its place.
+    Result setConfig(std::string_view id, JsonObjectConst config, JsonObject result, const char* source = nullptr);
 
     /// Installs a package, or replaces the installed one. source is the repository it's from
     /// ("owner/name"), empty for a file. Returns nullptr, or why it wasn't installed. The settings of an app
@@ -163,7 +165,8 @@ private:
     void loadRegistry();
     /// Rebuilds the list from the packages themselves, for when the registry can't be read
     void recoverRegistry();
-    void installFactoryApps();
+    /// Returns false if the registry should have been saved for it and couldn't be
+    bool installFactoryApps();
     void deleteUnusedPackages();
     /// Does what render() can't, as it writes to the flash
     void settleTrials();

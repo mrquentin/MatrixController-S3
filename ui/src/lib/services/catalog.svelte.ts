@@ -9,6 +9,8 @@ const POLL_MS = 1000;
 // The apps are looked up again after this long: when the page to get some is opened, and for the updates that
 // the Apps page tells of
 const RECHECK_AFTER_SECONDS = 10 * 60;
+// What the board answers when there is no update password yet, see src/web/Authorize.cpp
+const NO_PASSWORD = 'Set an update password first';
 const RECHECK_UPDATES_AFTER_SECONDS = 24 * 60 * 60;
 
 // Whether version a comes after b, both like 1.2.3
@@ -72,7 +74,7 @@ class CatalogStore {
 
     // These return why it didn't work, or null
     async install(repository: string, app: CatalogApp): Promise<string | null> {
-        const problem = await this.change(ENDPOINTS.CATALOG_INSTALL, { repository, id: app.id, version: app.version, sha256: app.sha256 });
+        const problem = await this.change(ENDPOINTS.CATALOG_INSTALL, { repository, id: app.id, version: app.version, sha256: app.sha256, permissions: app.permissions });
         if (problem) return problem;
         // One from before this install would end too early
         await this.following;
@@ -116,8 +118,9 @@ class CatalogStore {
                     method: 'POST', body: file,
                     headers: { 'Content-Type': 'application/octet-stream', [UPDATE_PASSWORD_HEADER]: this.trying || this.password },
                 });
-                this.settlePassword(response.status);
-                return response.ok ? null : errorDetails(await response.text(), response.status);
+                const error = response.ok ? null : errorDetails(await response.text(), response.status);
+                this.settlePassword(response.status, error);
+                return error;
             } catch {
                 return 'The upload was interrupted';
             }
@@ -136,7 +139,7 @@ class CatalogStore {
     private async change(url: string, body: object): Promise<string | null> {
         const response: ApiResponse<null> = await busyStore.run(() =>
             apiRequest<null>(url, 'POST', body, { [UPDATE_PASSWORD_HEADER]: this.trying || this.password }));
-        this.settlePassword(response.error === null ? 200 : response.status);
+        this.settlePassword(response.error === null ? 200 : response.status, response.error);
         return response.error;
     }
 
@@ -145,10 +148,11 @@ class CatalogStore {
         this.trying = password;
     }
 
-    private settlePassword(status: number | undefined): void {
+    private settlePassword(status: number | undefined, error: string | null): void {
         const { trying } = this;
         this.trying = '';
-        if (status !== undefined && status < 300) this.password = trying || this.password;
+        // The board checks it before anything else, so it's right if something else is wrong. Unless none is set
+        if (status !== undefined && (status < 300 || (status === 409 && error !== NO_PASSWORD))) this.password = trying || this.password;
         // Asked for again next time
         else if (status === 401) this.password = '';
     }

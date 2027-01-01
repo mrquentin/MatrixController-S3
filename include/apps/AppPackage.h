@@ -50,6 +50,9 @@ namespace AppPackage {
     constexpr int ApiMajor = 1;
     constexpr int ApiMinor = 0;
 
+    /// What read() and readManifest() return when the package may be fine
+    extern const char* const NotEnoughMemory;
+
     struct Code {
         const uint8_t* data = nullptr;
         size_t size = 0;

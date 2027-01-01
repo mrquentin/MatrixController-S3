@@ -72,6 +72,21 @@ namespace {
         }
     }
 
+    /// "/app-ID-SOURCE-NUMBER.tar". SOURCE is a hash, by which recoverRegistry() knows whose app it is
+    uint32_t hashOf(const std::string_view source) {
+        uint32_t hash = 2166136261u;
+        for (const char c : source) hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u;
+        return hash;
+    }
+    std::string packageFile(const std::string& id, const std::string& source, const uint32_t number) {
+        char file[72];
+        snprintf(file, sizeof(file), "/app-%s-%08x-%u.tar", id.c_str(), static_cast<unsigned>(hashOf(source)), static_cast<unsigned>(number));
+        return file;
+    }
+    uint32_t numberOf(const std::string& file) {
+        return static_cast<uint32_t>(strtoul(file.c_str() + file.rfind('-') + 1, nullptr, 10));
+    }
+
     bool contains(const std::vector<std::string>& list, const std::string_view text) {
         return std::find(list.begin(), list.end(), text) != list.end();
     }
@@ -106,10 +121,11 @@ void AppManager::begin() {
         entry->builtIn->settings(settings);
     }
 
-    const bool hadRegistry = Storage::exists(_registryFile);
+    // Storage sets one aside that it can't read. It's still there if the power went before there was a new one
+    const bool hadRegistry = Storage::exists(_registryFile) || Storage::exists((std::string(_registryFile) + ".bad").c_str());
     loadRegistry();
     if (hadRegistry && _factoryInstalled.empty() && _entries.size() == 1) recoverRegistry();
-    installFactoryApps();
+    const bool registrySaved = installFactoryApps();
     if (const std::string crashed = CrashGuard::takeCrashed(); !crashed.empty()) {
         if (Entry* entry = find(crashed); entry && !entry->builtIn) {
             LOGF("Apps: the controller crashed while %s was running\n", crashed.c_str());
@@ -123,7 +139,8 @@ void AppManager::begin() {
         entry->problem = "It crashed the controller";
         if (entry->onTrial && entry->previous) _toRollBack = entry->id();
     }
-    deleteUnusedPackages();
+    // Without a registry, the packages are all there is to tell what was installed
+    if (registrySaved) deleteUnusedPackages();
 
     std::lock_guard lock(_mutex);
     Entry* active = find(doc["active"] | "");
@@ -175,26 +192,28 @@ void AppManager::loadRegistry() {
 void AppManager::recoverRegistry() {
     LOGF("Apps: the list of installed apps can't be read, looking for their packages\n");
     for (const std::string& file : Storage::listFiles("app-")) {
-        // "/app-ID-NUMBER.tar": the highest number is the newest
-        const size_t dash = file.rfind('-');
-        const auto number = static_cast<uint32_t>(strtoul(file.c_str() + dash + 1, nullptr, 10));
+        if (file.size() < 4 || file.compare(file.size() - 4, 4, ".tar") != 0) continue;
+        const uint32_t number = numberOf(file);
         auto entry = std::make_unique<Entry>();
         const Package package = readPackage({}, file, AppPackage::MaxManifestSize);
         if (!package.data || AppPackage::readManifest(package.data, package.size, entry->manifest)) continue;
         _lastFile = std::max(_lastFile, number);
         const std::string id = entry->manifest.id;
         if (const Entry* known = find(id)) {
-            if (known->builtIn || strtoul(known->file.c_str() + known->file.rfind('-') + 1, nullptr, 10) > number) continue;
+            if (known->builtIn || numberOf(known->file) > number) continue;
             _entries.erase(std::find_if(_entries.begin(), _entries.end(), [known](const auto& other) { return other.get() == known; }));
         }
         entry->file = file;
-        entry->source = _sources[id] | (factoryApp(id) ? APPS_GITHUB_REPO : "");
+        // One whose source isn't known gets no updates, and no settings
+        for (const char* source : {_sources[id] | "", APPS_GITHUB_REPO}) {
+            if (file == packageFile(id, source, number)) entry->source = source;
+        }
         fillConfig(entry->manifest, settingsOf(id, entry->source), entry->config);
         _entries.push_back(std::move(entry));
     }
 }
 
-void AppManager::installFactoryApps() {
+bool AppManager::installFactoryApps() {
     bool changed = false;
     for (const FactoryApp* app = FactoryApps::All; app->id; ++app) {
         if (contains(_factoryInstalled, app->id)) continue;
@@ -205,10 +224,9 @@ void AppManager::installFactoryApps() {
                 continue;
             }
             entry->source = APPS_GITHUB_REPO;
-            char file[64];
-            snprintf(file, sizeof(file), "/app-%s-%u.tar", app->id, static_cast<unsigned>(++_lastFile));
+            const std::string file = packageFile(app->id, entry->source, ++_lastFile);
             // Without storage it runs from the firmware, until the next start tries again
-            if (Storage::saveFile(file, app->data, app->size)) entry->file = file;
+            if (Storage::saveFile(file.c_str(), app->data, app->size)) entry->file = file;
             fillConfig(entry->manifest, settingsOf(app->id, entry->source), entry->config);
             const bool saved = !entry->file.empty();
             _entries.push_back(std::move(entry));
@@ -217,7 +235,9 @@ void AppManager::installFactoryApps() {
         _factoryInstalled.emplace_back(app->id);
         changed = true;
     }
-    if (changed && !saveRegistry()) LOGF("Apps: the installed apps couldn't be saved\n");
+    if (!changed || saveRegistry()) return true;
+    LOGF("Apps: the installed apps couldn't be saved\n");
+    return false;
 }
 
 void AppManager::deleteUnusedPackages() {
@@ -358,6 +378,11 @@ bool AppManager::start(Entry& entry) {
     AppManifest manifest;
     AppPackage::Code code;
     const char* problem = package.data ? AppPackage::read(package.data, package.size, manifest, code) : "Its package can't be read";
+    if ((!package.data && package.size > 0) || problem == AppPackage::NotEnoughMemory) {
+        entry.waiting = true;
+        entry.retryMs = millis() + MemoryRetryMs;
+        return false;
+    }
     if (problem) {
         entry.problem = problem;
         entry.broken = true;
@@ -484,6 +509,7 @@ AppManager::Result AppManager::activate(const std::string_view id) {
             entry->failures = 0;
             entry->crashes = 0;
             entry->waiting = false;
+            if (_toRollBack == id) _toRollBack.clear();
         }
         switchTo(entry);
     }
@@ -491,7 +517,8 @@ AppManager::Result AppManager::activate(const std::string_view id) {
     return saveSettings() ? Result::Ok : Result::NotSaved;
 }
 
-AppManager::Result AppManager::setConfig(const std::string_view id, const JsonObjectConst config, JsonObject result) {
+AppManager::Result AppManager::setConfig(const std::string_view id, const JsonObjectConst config, JsonObject result,
+                                         const char* source) {
     std::lock_guard changing(_changing);
     {
         std::lock_guard lock(_mutex);
@@ -504,6 +531,7 @@ AppManager::Result AppManager::setConfig(const std::string_view id, const JsonOb
             entry->builtIn->settings(applied);
             _settings[id].set(result);
         } else {
+            if (source && entry->source != source) return Result::UnknownApp;
             if (!_allowed) return Result::NotYet;
             if (entry->broken) return Result::Failed;
             if (entry->problem.empty()) {
@@ -527,6 +555,7 @@ AppManager::Result AppManager::setConfig(const std::string_view id, const JsonOb
                 }
                 entry->crashes = 0;
                 _registryChanged = true;
+                if (_toRollBack == id) _toRollBack.clear();
             }
             result.set(entry->config.as<JsonObjectConst>());
             setSettings(std::string(id), entry->source, entry->config.as<JsonObjectConst>());
@@ -609,9 +638,8 @@ const char* AppManager::install(const uint8_t* data, const size_t size, const st
         deleteUnusedPackages();
     }
 
-    char file[64];
-    snprintf(file, sizeof(file), "/app-%s-%u.tar", id.c_str(), static_cast<unsigned>(++_lastFile));
-    if (!Storage::saveFile(file, data, size)) return "Couldn't be saved, see the Status page";
+    const std::string file = packageFile(id, source, ++_lastFile);
+    if (!Storage::saveFile(file.c_str(), data, size)) return "Couldn't be saved, see the Status page";
     next->file = file;
     next->source = source;
 
@@ -710,7 +738,8 @@ const char* AppManager::remove(const std::string_view idView, const bool withSet
     }
     {
         std::lock_guard lock(_mutex);
-        if (withSettings) {
+        // Also if there are none for it, or only another repository's
+        if (withSettings || settingsOf(id, old->source).isNull()) {
             _settings.remove(id);
             _sources.remove(id);
         } else {

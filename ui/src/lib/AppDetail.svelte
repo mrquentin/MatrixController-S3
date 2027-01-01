@@ -2,6 +2,7 @@
     import type {AppConfig, AppField, AppInfo, AppsState} from "$lib/interfaces";
     import {apiRequest} from "$lib/api";
     import type {Failure} from "$lib/failures";
+    import {appsStore} from "$lib/services/apps.svelte";
     import {appForm} from "$lib/services/form.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS} from "$lib/config";
@@ -56,14 +57,19 @@
     function save(): Promise<boolean> {
         // This page may be closed by the time the board answers
         const id = app.id;
-        return busyStore.run(() => form.save(
-            config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config }),
+        const source = app.package?.source;
+        // The board starts one that had stopped again, with the new settings
+        const hadStopped = !!app.package?.problem;
+        const saved = busyStore.run(() => form.save(
+            config => apiRequest<{ config: AppConfig }>(ENDPOINTS.APP_CONFIG, "POST", { id, config, source }),
             async change => {
                 // What the app applied: it corrects out-of-range values
                 if (change.data) return { data: change.data.config, error: null };
                 const apps = await apiRequest<AppsState>(ENDPOINTS.APPS);
                 return { ...apps, data: apps.data?.apps.find(a => a.id === id)?.config ?? null };
             }));
+        if (hadStopped) saved.then(() => appsStore.load());
+        return saved;
     }
 </script>
 

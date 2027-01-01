@@ -89,6 +89,11 @@ describe('installing', () => {
         answers[INSTALL] = { status: 409, body: { details: 'Busy' } };
         expect(await store.install('a/b', catalog.repositories[0].apps[0])).toBe('Busy');
         expect(store.password).toBe('right');
+        // A right one isn't asked for again because something else was wrong
+        store.password = '';
+        store.tryPassword('right');
+        expect(await store.install('a/b', catalog.repositories[0].apps[0])).toBe('Busy');
+        expect(store.password).toBe('right');
         answers[INSTALL] = { status: 401, body: { details: 'Wrong update password' } };
         expect(await store.install('a/b', catalog.repositories[0].apps[0])).toBe('Wrong update password');
         expect(store.password).toBe('');

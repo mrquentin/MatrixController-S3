@@ -163,6 +163,8 @@ bool AppPermissions::allows(const std::string_view url, const std::string_view l
                       [](const unsigned char a, const char b) { return tolower(a) == b; });
 }
 
+const char* const AppPackage::NotEnoughMemory = "Not enough memory";
+
 namespace AppPackage {
     const char* readManifest(const uint8_t* data, const size_t size, AppManifest& manifest) {
         size_t offset = 0;
@@ -171,7 +173,9 @@ namespace AppPackage {
             return "Not an app package";
         }
         JsonDocument doc;
-        if (deserializeJson(doc, text.data, text.size)) return "The package's manifest can't be read";
+        if (const DeserializationError error = deserializeJson(doc, text.data, text.size)) {
+            return error == DeserializationError::NoMemory ? NotEnoughMemory : "The package's manifest can't be read";
+        }
 
         manifest.id = doc["id"] | "";
         manifest.name = doc["name"] | "";
@@ -207,7 +211,7 @@ namespace AppPackage {
                 return "The package's permissions are invalid";
             }
         }
-        return manifest.settings.overflowed() ? "Not enough memory" : nullptr;
+        return manifest.settings.overflowed() ? NotEnoughMemory : nullptr;
     }
 
     const char* read(const uint8_t* data, const size_t size, AppManifest& manifest, Code& code) {

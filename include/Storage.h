@@ -44,7 +44,7 @@ namespace Storage {
     [[nodiscard]] bool save(const char* path, const JsonDocument& doc);
 
     /// Reads the first maxSize bytes of a file into PSRAM, for free(), and sets size to how many there are.
-    /// Returns nullptr if that's not possible.
+    /// Returns nullptr if that's not possible. size is then how much memory it lacked, 0 if the file is the problem.
     [[nodiscard]] uint8_t* loadFile(const char* path, size_t maxSize, size_t& size);
     /// Writes a file in one step, like save(): it's there with all of data, or as before.
     [[nodiscard]] bool saveFile(const char* path, const uint8_t* data, size_t size);
