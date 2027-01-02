@@ -97,6 +97,8 @@ public:
 
     /// Writes {active, rotation, apps: [{id, name, schema, config, ...}]} for the web UI.
     void describe(JsonObject out);
+    /// Empty before begin().
+    std::string activeId();
     /// Writes {active, rotating}: what changes by itself during a rotation, to be asked for often.
     void describeActive(JsonObject out);
     /// Makes an app fetch its data again.

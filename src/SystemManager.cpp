@@ -62,9 +62,16 @@ void SystemManager::describe(const JsonObject out) const {
     out["cpuFreqMHz"] = ESP.getCpuFreqMHz();
     out["chipModel"] = ESP.getChipModel();
     out["uptimeSeconds"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000ULL);
-    const esp_reset_reason_t reset = esp_reset_reason();
-    out["resetReason"] = resetReasonName(reset);
-    out["resetFault"] = isFault(reset);
+    out["resetReason"] = resetReason();
+    out["resetFault"] = wasFault();
+}
+
+const char* SystemManager::resetReason() {
+    return resetReasonName(esp_reset_reason());
+}
+
+bool SystemManager::wasFault() {
+    return isFault(esp_reset_reason());
 }
 
 void SystemManager::scheduleRestart(const std::string& note, const uint32_t delayMs) {

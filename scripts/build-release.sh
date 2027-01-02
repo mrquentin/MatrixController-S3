@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the firmware and the Android app for a release, called by semantic-release (.releaserc.json)
-# with the version it picked, e.g. v1.2.0. Leaves dist/firmware.bin and dist/MatrixController.apk for
-# the GitHub release.
+# with the version it picked, e.g. v1.2.0. Leaves dist/firmware.bin, dist/firmware.elf.gz and
+# dist/MatrixController.apk for the GitHub release.
 set -euo pipefail
 
 version="$1"
@@ -17,6 +17,8 @@ grep -q "\"$version\"" include/FirmwareVersion.h || {
 
 mkdir -p dist
 cp .pio/build/adafruit_matrixportal_esp32s3/firmware.bin dist/firmware.bin
+# Tells scripts/decode_crash.py which code the addresses in a crash report stand for
+gzip -9 -c .pio/build/adafruit_matrixportal_esp32s3/firmware.elf > dist/firmware.elf.gz
 
 # The app gets the same version, without the v. Signed with the release key when the workflow
 # provides one (ANDROID_KEYSTORE_FILE), otherwise with a throwaway debug key that can't update

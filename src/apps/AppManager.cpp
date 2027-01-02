@@ -889,6 +889,11 @@ void AppManager::describe(JsonObject out) {
     }
 }
 
+std::string AppManager::activeId() {
+    std::lock_guard lock(_mutex);
+    return _active ? _active->id() : "";
+}
+
 void AppManager::describeActive(JsonObject out) {
     std::lock_guard lock(_mutex);
     out["active"] = _active ? _active->id() : nullptr;

@@ -8,6 +8,19 @@ export function formatBytes(bytes: number): string {
     return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
+// 93784 → "1d 02:03:04"
+export function uptimeLabel(seconds: number): string {
+    const two = (value: number) => Math.floor(value).toString().padStart(2, '0');
+    const days = Math.floor(seconds / 86400);
+    return `${days > 0 ? `${days}d ` : ''}${two((seconds % 86400) / 3600)}:${two((seconds % 3600) / 60)}:${two(seconds % 60)}`;
+}
+
+// "POWER_ON" → "Power on"
+export function humanize(value: string): string {
+    const text = value.replaceAll('_', ' ').toLowerCase();
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 // 90 → "90 s", 300 → "5 min", 3600 → "1 h"
 export function durationLabel(seconds: number): string {
     if (seconds % 3600 === 0) return `${seconds / 3600} h`;

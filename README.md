@@ -303,6 +303,25 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 It opens http://matrixcontroller.local (the board's mDNS name). If nothing answers there it offers to
 retry; long-press the app icon → Change address to point it somewhere else.
 
+## When the board restarts by itself
+
+**Status → Logs and restarts** in the web UI shows the log as it's written (the last 32 KB) and the last 10 restarts:
+why, after how long, with how much memory left and which app on the panel. After a crash there's also the log from
+just before and where in the code it happened. **Save report** puts it all in a text file, which is also at
+http://matrixcontroller.local/api/system/report. This turns the addresses in it into lines of code:
+
+```sh
+python scripts/decode_crash.py http://matrixcontroller.local/api/system/report    # or a saved file
+```
+
+It needs the `firmware.elf` of the build that crashed. Releases have it, and it's downloaded with the `gh` command;
+give your own build's with `--elf`.
+
+What happened before a restart is kept in memory that a power cut clears, so after one only "Power on" is known.
+"Brownout" means that the supply couldn't keep up. Like the rest of the status, the log can be read by everyone on
+your network. It has the WiFi network's name and the addresses that apps ask, but no passwords. The setting **Log to
+USB** sends it to the USB port as well.
+
 ## Tests
 
 ```sh
@@ -310,6 +329,15 @@ pio test -e native            # firmware unit tests (needs a host C++ compiler)
 npm test --prefix ui          # UI tests
 npm run check --prefix ui     # UI type checks
 ```
+
+AI coding agents can't finish while tests fail: when Claude Code (`.claude/settings.json`) or Codex
+(`.codex/hooks.json`) wants to stop, a hook runs `scripts/agents/run_tests.py`. It runs the firmware, UI,
+simulator and script tests and the UI type check at the same time if anything but documentation changed since
+they last passed, and exits with code 2 if any fail, which sends the output back to the agent. Codex only runs
+the hook once you trust it with `/hooks`. To run it by hand: `python scripts/agents/run_tests.py --force`.
+
+What agents should know about this repository is in `AGENTS.md`, which `CLAUDE.md` imports. Keep it to what they
+can't find out from the code. Claude Code asks before flashing a board, and can't edit generated headers.
 
 ## Releases
 

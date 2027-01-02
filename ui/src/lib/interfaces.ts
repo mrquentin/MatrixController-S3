@@ -29,6 +29,33 @@ export interface SystemStatus {
     orientation: OrientationStatus;
 }
 
+// GET /api/system/log. Positions count the bytes since the board started
+export interface BoardLog {
+    // Another number for every start
+    boot: number;
+    from: number;
+    end: number;
+    text: string;
+}
+
+// One of GET /api/system/resets, see ResetHistory on the board. After a power cut only the first two are known
+export interface BoardReset {
+    reason: string;
+    fault: boolean;
+    // The rest is about the time before it
+    ranSeconds?: number;
+    // Unix time
+    time?: number;
+    version?: string;
+    app?: string;
+    note?: string;
+    heapFree?: number;
+    heapLowest?: number;
+    heapLargest?: number;
+    crash?: { what: string, task: string, otherTask: string, core: number, backtrace: string[] };
+    log?: string;
+}
+
 // Whether the board can keep its settings, see Storage::Status on the board
 export type StorageStatus = 'ok' | 'badFile' | 'incomplete' | 'damaged' | 'unavailable' | 'replacing';
 

@@ -2,6 +2,9 @@ import type {StorageStatus} from "$lib/interfaces";
 
 export const ENDPOINTS = {
     SYSTEM_STATUS:    '/api/system/status',
+    LOG:              '/api/system/log',
+    RESETS:           '/api/system/resets',
+    REPORT:           '/api/system/report',
     PANEL:            '/api/system/panel',
     SYSTEM_CONFIG:    '/api/system/config',
     WIFI:             '/api/system/wifi',

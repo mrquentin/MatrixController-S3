@@ -13,7 +13,8 @@
     import {restartStore} from "$lib/services/restart.svelte";
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS, STORAGE_PROBLEMS} from "$lib/config";
-    import {formatBytes} from "$lib/format";
+    import {formatBytes, humanize, uptimeLabel} from "$lib/format";
+    import {navigation} from "$lib/services/navigation.svelte";
     import Alert from "$lib/Alert.svelte";
     import {onMount, untrack} from "svelte";
     import PageHeader from "$lib/PageHeader.svelte";
@@ -28,12 +29,7 @@
 
     let uptime = $derived.by(() => {
         if (!status.data) return '';
-        const total = status.data.uptimeSeconds + Math.floor((countedTo - loadedAt) / 1000);
-        const d = Math.floor(total / 86400);
-        const h = Math.floor((total % 86400) / 3600).toString().padStart(2, '0');
-        const m = Math.floor((total % 3600) / 60).toString().padStart(2, '0');
-        const s = (total % 60).toString().padStart(2, '0');
-        return `${d > 0 ? `${d}d ` : ''}${h}:${m}:${s}`;
+        return uptimeLabel(status.data.uptimeSeconds + Math.floor((countedTo - loadedAt) / 1000));
     })
 
     let psramUsed = $derived(status.data && status.data.psramSize > 0
@@ -42,11 +38,6 @@
 
     function formatG(value: number | undefined): string {
         return `${(value ?? 0) >= 0 ? '+' : '−'}${Math.abs(value ?? 0).toFixed(2)}`;
-    }
-
-    function humanize(value: string): string {
-        const text = value.replaceAll('_', ' ').toLowerCase();
-        return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
     async function load() {
@@ -142,6 +133,10 @@
                     <span>Last reset</span>
                     <span class="row-value {data.resetFault ? 'font-medium text-warning' : ''}">{humanize(data.resetReason)}</span>
                 </div>
+                <button type="button" class="grouped-row pressable-row" onclick={() => navigation.open('logs')}>
+                    <span>Logs and restarts</span>
+                    <Icon name="chevron" class="ml-auto size-4 shrink-0 text-dim" strokeWidth={2}/>
+                </button>
             </div>
         </section>
 
