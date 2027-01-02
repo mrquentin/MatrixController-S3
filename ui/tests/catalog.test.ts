@@ -24,7 +24,7 @@ beforeEach(async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
         if (options.method === 'POST') sent.push({ url, body: options.body && JSON.parse(String(options.body)), password: (options.headers as Record<string, string>)['X-Update-Password'] });
-        const { status, body } = answers[url] ?? { status: 200, body: url === CATALOG ? catalog : url === '/api/apps' ? { active: null, apps: installed } : {} };
+        const { status, body } = answers[url] ?? { status: 200, body: url === CATALOG ? catalog : url === '/api/apps' ? { active: null, rotation: { enabled: false, apps: [] }, apps: installed } : {} };
         return new Response(JSON.stringify(body), { status });
     });
     vi.resetModules();

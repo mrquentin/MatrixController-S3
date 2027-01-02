@@ -204,7 +204,26 @@ export interface CatalogApp {
     permissions?: AppPermissions;
 }
 
+// An app's place in the rotation, and how long it stays on the panel
+export interface RotationTurn {
+    id: string;
+    seconds: number;
+}
+
+// Apps that take turns on the panel, in this order
+export interface AppRotation {
+    enabled: boolean;
+    apps: RotationTurn[];
+}
+
+// GET /api/apps/active: what changes by itself during a rotation
+export interface ActiveApp {
+    active: string | null;
+    rotating: boolean;
+}
+
 export interface AppsState {
     active: string | null;
+    rotation: AppRotation;
     apps: AppInfo[];
 }

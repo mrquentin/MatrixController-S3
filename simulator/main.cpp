@@ -115,6 +115,10 @@ extern "C" {
             output["height"] = PanelHeight;
         } else if (op == "activate") {
             if (failed(apps.activate(id))) return nullptr;
+        } else if (op == "active") {
+            apps.describeActive(output.to<JsonObject>());
+        } else if (op == "rotate") {
+            if (failed(apps.setRotation(input.as<JsonObjectConst>(), output.to<JsonObject>()))) return nullptr;
         } else if (op == "configure") {
             if (failed(apps.setConfig(id, input["config"], output["config"].to<JsonObject>()))) return nullptr;
         } else return nullptr;

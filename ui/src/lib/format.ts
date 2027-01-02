@@ -8,6 +8,12 @@ export function formatBytes(bytes: number): string {
     return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
+// 90 → "90 s", 300 → "5 min", 3600 → "1 h"
+export function durationLabel(seconds: number): string {
+    if (seconds % 3600 === 0) return `${seconds / 3600} h`;
+    return seconds % 60 === 0 ? `${seconds / 60} min` : `${seconds} s`;
+}
+
 // "Paris, Berlin, Rome (CET/CEST)" → name "Paris, Berlin, Rome", detail "CET/CEST"
 export function splitLabel(label: string): { name: string, detail: string } {
     const match = /^(.*?)\s*\(([^)]*)\)$/.exec(label);

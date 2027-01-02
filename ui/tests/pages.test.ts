@@ -21,6 +21,7 @@ function createBoard() {
         version: 'v1.0.0',
         bootedAt: Date.now() - 100_000,
         active: 'clock',
+        rotation: { enabled: false, apps: [] as { id: string, seconds: number }[] },
         text: { text: 'Hello', color: '#FF8800' },
         brightness: 40,
         network: 'Home',
@@ -32,6 +33,7 @@ function read(path: string): unknown {
     switch (path) {
         case APPS: return {
             active: board.active,
+            rotation: structuredClone(board.rotation),
             apps: [
                 { id: 'clock', name: 'Clock', schema: [], config: {} },
                 { id: 'text', name: 'Text', config: { ...board.text }, schema: [
@@ -41,6 +43,8 @@ function read(path: string): unknown {
                 { id: 'weather', name: 'Weather', schema: [], config: {} },
             ].filter(({ id }) => !removed.includes(id)),
         };
+        case APPS + '/active': return { active: board.active, rotating: board.rotation.enabled };
+        case APPS + '/rotation': return structuredClone(board.rotation);
         case CONFIG: return {
             config: { debug: false, timezone: 'UTC0', display: { brightness: board.brightness, doubleBuffer: false, orientation: 'auto' } },
             limits: { panelWidth: 128, panelHeight: 64, maxBrightness: 200 },
@@ -65,7 +69,14 @@ async function answer(path: string, options: RequestInit): Promise<Response> {
     sent.push({ request, body });
     const { after = 0, status = 200, lost = false } = answers[request]?.shift() ?? {};
     if (options.method === 'POST' && (status === 200 || status === 500)) {
-        if (path === '/api/apps/active') board.active = body.id;
+        if (path === '/api/apps/active') {
+            board.active = body.id;
+            board.rotation.enabled = false;
+        }
+        if (path === '/api/apps/rotation') {
+            Object.assign(board.rotation, body);
+            board.rotation.enabled &&= board.rotation.apps.length > 1;
+        }
         if (path === '/api/apps/config') board.text = body.config;
         if (path === CONFIG) board.brightness = body.display.brightness;
     }
@@ -164,6 +175,87 @@ afterEach(() => {
     document.body.innerHTML = '';
     vi.useRealTimers();
     vi.unstubAllGlobals();
+});
+
+describe('the rotation', () => {
+    const ROTATION = 'POST /api/apps/rotation';
+    const two = [{ id: 'clock', seconds: 30 }, { id: 'text', seconds: 60 }];
+    const label = (name: string) => find<HTMLButtonElement>(`main [aria-label="${name}"]`);
+    const press = async (name: string) => { label(name).click(); await pass(); };
+    const open = () => click('Rotate apps');
+    const changes = () => sent.filter(({ request }) => request === ROTATION).map(({ body }) => body);
+    async function has(rotation: typeof board.rotation) {
+        board.rotation = rotation;
+        await restarted();
+    }
+
+    it('is set up and started in one go', async () => {
+        await open();
+        expect(find<HTMLButtonElement>('button', 'Start rotation').disabled).toBe(true);
+        await press('Add Clock');
+        await press('Add Text');
+        await press('Add Weather');
+        await press('Move Weather up');
+        await press('Remove Clock');
+        await click('Start rotation');
+        const apps = [{ id: 'weather', seconds: 30 }, { id: 'text', seconds: 30 }];
+        expect(changes()).toEqual([{ apps }, { enabled: true }]);
+        expect(board.rotation).toEqual({ enabled: true, apps });
+        expect(page()).toContain('Stop rotation');
+        await click('Apps');
+        expect(page()).toContain('Weather, Text');
+    });
+
+    it('does not start when the list could not be saved', async () => {
+        answers[ROTATION] = [{ status: 400 }];
+        await open();
+        await press('Add Clock');
+        await press('Add Text');
+        await click('Start rotation');
+        expect(changes()).toHaveLength(1);
+        expect(alerts()).toHaveLength(1);
+        expect(page()).toContain('Start rotation');
+        await click('Apps');
+        expect(page()).toContain('Changes not saved');
+    });
+
+    it('shows whose turn it is, until it is stopped elsewhere', async () => {
+        await has({ enabled: true, apps: two });
+        board.active = 'text';
+        await pass(2000);
+        expect(find('main li', 'Text').textContent).toContain('Showing');
+        board.rotation.enabled = false;
+        await pass(2000);
+        expect(label('Start the rotation')).toBeTruthy();
+        const asked = sent.length;
+        await pass(10_000);
+        expect(sent.length).toBe(asked);
+    });
+
+    it('stops when an app is shown', async () => {
+        await has({ enabled: true, apps: two });
+        await press('Show Weather on the panel');
+        expect(board).toMatchObject({ active: 'weather', rotation: { enabled: false } });
+        expect(label('Start the rotation')).toBeTruthy();
+    });
+
+    it('is not put back by an answer from before a switch', async () => {
+        await has({ enabled: true, apps: two });
+        answers['GET /api/apps/active'] = [{ after: 500 }];
+        await pass(1950);
+        await press('Show Weather on the panel');
+        await pass(1000);
+        expect(find('main li', 'Weather').textContent).toContain('Showing');
+        expect(label('Start the rotation')).toBeTruthy();
+    });
+
+    it.each([[400, "Couldn't start the rotation", 'Start'], [500, "The change wasn't saved", 'Stop']])('tells why it did not start with %i', async (status, title, next) => {
+        await has({ enabled: false, apps: two });
+        answers[ROTATION] = [{ status }];
+        await press('Start the rotation');
+        expect(alerts()[0]).toContain(title);
+        expect(label(`${next} the rotation`)).toBeTruthy();
+    });
 });
 
 describe('leaving a form', () => {

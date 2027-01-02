@@ -6,7 +6,7 @@
 #include <ESPAsyncWebServer.h>
 #include "apps/AppManager.h"
 
-/// /api/apps: the apps with their settings, switching the active one, changing settings.
+/// /api/apps: the apps with their settings, switching the active one, letting them take turns, changing settings.
 void addAppRoutes(AsyncWebServer& server, AppManager& apps);
 
 #endif

@@ -232,6 +232,13 @@ Up to 16 apps fit, as long as half a megabyte stays free. The board keeps the on
 back with the data they had; one that was shown long ago may have to load it again. Going back to firmware from before this keeps the apps, but
 changing a setting there drops the settings of the apps it doesn't know.
 
+## Rotating apps
+
+Apps → Rotate apps lets apps take turns on the panel: choose them, their order, and how long each stays, from 5
+seconds to an hour. The rotation goes on after a restart. Showing an app yourself stops it, and that app then stays. An app
+that has stopped is skipped. With many apps in the rotation some may have to be loaded again for every turn, which
+pauses the picture for a moment.
+
 ## Watching the panel from the web UI
 
 Status → Live view → Show displays what the panel shows now, about five times a second. Nothing is

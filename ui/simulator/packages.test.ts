@@ -295,6 +295,26 @@ describe('an app that misbehaves', () => {
     })
 })
 
+describe('the rotation', () => {
+    it('skips an app that has stopped, and takes it back once it works again', async () => {
+        const panel = await start('clock')
+        install(panel)
+        configure(panel, {does: 'abort'})
+        const active = () => panel.request('active').active
+        panel.request('rotate', {enabled: true, apps: ['clock', 'test', 'text'].map(id => ({id, seconds: 5}))})
+        run(panel, 0, 5100)
+        expect(app(panel)!.package.problem).toBeTruthy()
+        expect(active()).toBe('text')
+        run(panel, 5100, 10_200)
+        expect(active()).toBe('clock')
+        run(panel, 10_200, 15_400)
+        expect(active()).toBe('text')
+        configure(panel, {does: ''})
+        run(panel, 15_400, 25_800)
+        expect(active()).toBe('test')
+    })
+})
+
 describe('the network', () => {
     /** What the app is told when it asks for this address. */
     async function ask(url: string, host = '') {

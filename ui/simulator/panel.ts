@@ -14,9 +14,9 @@ export const EPOCH = Date.UTC(2026, 5, 1, 14, 42)
 const INPUTS = {ms: 0, epoch: EPOCH, weather: WEATHER.clear, flag: FLAGS.green, closed: false}
 
 /** A panel that has just started with these saved settings. Nothing is shared between panels. */
-export async function start(active: string, settings: object = {}) {
+export async function start(active: string, settings: object = {}, rotation?: object) {
     const matrix = await createMatrix()
-    const saved = JSON.stringify({active, apps: {...SETTINGS, ...settings}})
+    const saved = JSON.stringify({active, apps: {...SETTINGS, ...settings}, rotation})
     matrix.ccall('initPanel', null, ['string'], [saved])
     return {
         matrix,
