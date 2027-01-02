@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -c \"import runpy,subprocess;runpy.run_path(subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip()+'/scripts/agents/run_tests.py',run_name='__main__')\"",
+            "timeout": 600,
+            "statusMessage": "Running the tests"
+          }
+        ]
+      }
+    ]
+  }
+}

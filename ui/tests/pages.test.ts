@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {UpdateStatus} from '../src/lib/interfaces';
+import type {BoardReset, UpdateStatus} from '../src/lib/interfaces';
 
 const UNSAVED = "Applied, but couldn't be saved: it's lost at the next restart";
-const APPS = '/api/apps', CONFIG = '/api/system/config', STATUS = '/api/system/status', WIFI = '/api/system/wifi', UPDATE = '/api/system/update';
+const APPS = '/api/apps', CONFIG = '/api/system/config', STATUS = '/api/system/status', WIFI = '/api/system/wifi', UPDATE = '/api/system/update', LOG = '/api/system/log', STATUS_RESETS = '/api/system/resets';
 
 // What the board answers and when: each entry is for one request, further ones are answered normally at once
 interface Answer { after?: number, status?: number, lost?: boolean }
@@ -28,6 +28,9 @@ function createBoard() {
         brightness: 40,
         network: 'Home',
         update: {} as Partial<UpdateStatus>,
+        boot: 1,
+        log: '  0.001 Booted\n',
+        resets: [{ reason: 'POWER_ON', fault: false }] as BoardReset[],
     };
 }
 
@@ -75,6 +78,7 @@ function read(path: string): unknown {
         case STATUS: return {
             firmwareVersion: board.version, uptimeSeconds: Math.floor((Date.now() - board.bootedAt) / 1000), resetReason: 'SOFTWARE', wifiMDNSName: 'matrix', psramSize: 1, psramFree: 1, storage: 'ok',
         };
+        case STATUS_RESETS: return { resets: structuredClone(board.resets) };
         case WIFI: return { ssid: board.network, hostname: 'matrix.local' };
         case WIFI + '/scan': return [];
         case UPDATE: return {
@@ -89,6 +93,10 @@ function read(path: string): unknown {
 async function answer(path: string, options: RequestInit): Promise<Response> {
     // The live picture, asked for all the time
     if (path === '/api/system/panel') return new Response('{}', { status: 503 });
+    if (path.startsWith(LOG + '?after=')) {
+        const after = Number(path.split('=')[1]), from = after > board.log.length ? 0 : after;
+        return new Response(JSON.stringify({ boot: board.boot, from, end: board.log.length, text: board.log.slice(from) }));
+    }
     const request = `${options.method} ${path}`;
     const body = options.body && JSON.parse(String(options.body));
     sent.push({ request, body });
@@ -1014,5 +1022,46 @@ describe('Firmware', () => {
         answers['POST /api/system/update/release/check'] = [{ status: 503 }];
         await click('Check now');
         expect(alerts()).toEqual(["Couldn't check for updates: Error 503"]);
+    });
+});
+
+describe('logs', () => {
+    const log = () => find('main pre[aria-label=Log]').textContent;
+
+    async function openLogs() {
+        await tab('Status');
+        await click('Logs and restarts');
+    }
+
+    it('follows the log', async () => {
+        await openLogs();
+        expect(log()).toBe('  0.001 Booted\n');
+        board.log += '  5.000 Active app: weather\n';
+        await pass(2500);
+        expect(log()).toBe('  0.001 Booted\n  5.000 Active app: weather\n');
+    });
+
+    it('goes on after the board restarted, and tells why it did', async () => {
+        await openLogs();
+        expect(page()).toContain('Nothing is known about the time before');
+        board.boot = 2;
+        board.log = '  0.002 Booted again, with more in the log than before\n';
+        board.resets.unshift({
+            reason: 'TASK_WATCHDOG', fault: true, ranSeconds: 5400, version: 'v1.0.0', app: 'weather', heapFree: 2048,
+            crash: { what: 'A task took too long', task: 'apps-http', otherTask: 'loopTask', core: 0, backtrace: ['0x42001234'] },
+        });
+        await pass(2500);
+        expect(log()).toBe('  0.001 Booted\n--- The controller restarted ---\n  0.002 Booted again, with more in the log than before\n');
+        for (const text of ['Task watchdog', 'after 01:30:00', 'showing weather', 'in task apps-http on core 0', '0x42001234']) expect(page()).toContain(text);
+    });
+
+    it('stops asking once it is closed', async () => {
+        await openLogs();
+        await click('Status');
+        expect(find('main h1').textContent).toBe('Status');
+        const fetch = vi.fn(answer);
+        vi.stubGlobal('fetch', fetch);
+        await pass(10_000);
+        expect(fetch.mock.calls.filter(([url]) => url.startsWith(LOG))).toEqual([]);
     });
 });

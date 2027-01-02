@@ -14,6 +14,11 @@ public:
     /// Writes the board's state for the web UI's status page: WiFi, memory, chip, uptime, last reset.
     void describe(JsonObject out) const;
 
+    /// Why the chip last restarted, e.g. "POWER_ON"
+    static const char* resetReason();
+    /// Whether nobody asked for that: a crash, a hang, or the supply sagging
+    static bool wasFault();
+
     /// Asks for a restart after at least delayMs, so the web request that asked for it can still be
     /// answered. It takes longer while new firmware is on probation or an update is running (see
     /// RestartPolicy::restartStep). note is shown on the panel before it happens (e.g. the network

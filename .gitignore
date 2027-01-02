@@ -23,3 +23,6 @@ __pycache__/
 # App packages built by sdk/build.py, and those in apps/factory/ as a header for the firmware
 /apps/dist/
 include/factory/
+
+# Personal notes for Claude Code
+CLAUDE.local.md

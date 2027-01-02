@@ -263,7 +263,7 @@
                         <Icon name="chevron" class="ml-auto size-4 shrink-0 text-dim" strokeWidth={2}/>
                     </button>
                     <label class="grouped-row cursor-pointer">
-                        <span>Debug logging</span>
+                        <span class="min-w-0">Log to USB <span class="note">The log is under Status as well, with or without this</span></span>
                         <input type="checkbox" bind:checked={modifiedConfig.debug} class="switch ml-auto"/>
                     </label>
                 </div>

@@ -23,6 +23,7 @@ namespace {
         void add(App&) {}
         void begin() {}
         void allowInstalledApps() {}
+        std::string activeId() { return ""; }
         void render(IDisplay&, uint32_t) { appsDue = true; }
     };
 }
@@ -119,7 +120,12 @@ void esp_read_mac(uint8_t* mac, int) {
 esp_reset_reason_t esp_reset_reason() { return ESP_RST_POWERON; }
 uint32_t esp_random() { return 4; }  // only for a setup password, and one is saved
 
+void Log::begin() {}
 void Log::setEnabled(bool) {}
+void Diagnostics::begin() {}
+void Diagnostics::update(uint32_t, const std::string&) {}
+void Diagnostics::noteRestart(const std::string&) {}
+void addDiagnosticsRoutes(AsyncWebServer&) {}
 void TlsMemory::usePsram() {}
 void SystemClock::begin(const std::string&) {}
 void SystemClock::setTimezone(const std::string&) {}

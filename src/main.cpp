@@ -15,6 +15,8 @@
 #include "apps/AppRoutes.h"
 #include "apps/AppStoreRoutes.h"
 #include "apps/ClockApp.h"
+#include "diag/Diagnostics.h"
+#include "diag/DiagnosticsRoutes.h"
 #include "display/FrameStats.h"
 #include "display/Hub75Display.h"
 #include "display/TestPattern.h"
@@ -88,6 +90,7 @@ namespace {
 
         addWebUiRoutes(server);
         addSystemRoutes(server, systemManager, config, autoOrientation, frameStats);
+        addDiagnosticsRoutes(server);
         addMirrorRoutes(server, display.mirror());
         // First, as those also match the paths below them
         addAppStoreRoutes(server, appManager, appCatalog, firmwareUpdate);
@@ -120,6 +123,8 @@ namespace {
         } else if (step == RestartPolicy::RestartStep::Restart) {
             // Not right after drawing, which takes long enough for an update to start meanwhile
             Storage::close();
+            const std::string& note = systemManager.restartNote();
+            Diagnostics::noteRestart(note.empty() ? "Asked for" : "Asked for: " + note);
             ESP.restart();
         }
         return true;
@@ -139,10 +144,12 @@ namespace {
 
 void setup() {
     Serial.begin(115200);
+    Log::begin();
     LOGF("Booted\n");
     TlsMemory::usePsram();
 
     Storage::begin();
+    Diagnostics::begin();
     config.load();
     const SystemSettings settings = config.get();
     Log::setEnabled(settings.debug);
@@ -180,6 +187,7 @@ void loop() {
     // Ends the probation of freshly updated firmware once it has been running fine for a while;
     // a crash or restart before that rolls back to the previous one
     FirmwareUpdate::confirmWhenHealthy(now - setupDoneMs);
+    Diagnostics::update(now, appManager.activeId());
 
     // Only between frames: every screen redraws in full, so the next one comes out the new way up
     display.setOrientation(autoOrientation.update(now));

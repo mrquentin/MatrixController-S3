@@ -17,6 +17,7 @@
     ["@semantic-release/github", {
       "assets": [
         { "path": "dist/firmware.bin", "name": "firmware.bin", "label": "Firmware update (firmware.bin)" },
+        { "path": "dist/firmware.elf.gz", "name": "firmware.elf.gz", "label": "For reading crash reports (firmware.elf.gz)" },
         { "path": "dist/MatrixController.apk", "name": "MatrixController.apk", "label": "Android app (MatrixController.apk)" }
       ]
     }]

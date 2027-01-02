@@ -5,6 +5,7 @@
 #include <esp_wifi.h>
 #include "Log.h"
 #include "RestartPolicy.h"
+#include "diag/Diagnostics.h"
 #include "display/Text.h"
 #include "ota/FirmwareUpdate.h"
 
@@ -77,6 +78,7 @@ void WifiSetup::restartIntoSetupMode(IDisplay& display, const std::string& ssid)
     setupRequest = SetupRequestMagic;
     showStatus(display, "No WiFi", ssid, "Starting setup...");
     delay(2000);
+    Diagnostics::noteRestart("Couldn't join the WiFi network");
     ESP.restart();
 }
 

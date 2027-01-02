@@ -19,6 +19,7 @@
     import Apps from "$lib/Apps.svelte";
     import Status from "$lib/Status.svelte";
     import Config from "$lib/Config.svelte";
+    import Diagnostics from "$lib/Diagnostics.svelte";
 
     const TABS: { id: string, label: string, icon: IconName }[] = [
         { id: 'apps', label: 'Apps', icon: 'overview' },
@@ -168,7 +169,7 @@
                 {:else}
                     <!-- Rows stay easy to follow from one end to the other -->
                     <div class="max-w-170">
-                        {#if activeTab === 'status'}<Status/>{:else}<Config {config} failure={configFailure} reload={loadConfig}/>{/if}
+                        {#if activeTab === 'status' && navigation.page === 'logs'}<Diagnostics onBack={() => navigation.close()}/>{:else if activeTab === 'status'}<Status/>{:else}<Config {config} failure={configFailure} reload={loadConfig}/>{/if}
                     </div>
                 {/if}
             </div>
