@@ -15,6 +15,7 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import {firmwareStore} from "$lib/services/firmware.svelte";
     import {settingsForm as form} from "$lib/services/form.svelte";
+    import {navigation} from "$lib/services/navigation.svelte";
     import {restartStore, type Moment} from "$lib/services/restart.svelte";
     import {ACCENTS, themeStore, type ThemeMode} from "$lib/services/theme.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS, TIMEZONES} from "$lib/config";
@@ -43,7 +44,7 @@
     let wifiFailure = $state<Failure | null>(null);
     let loadFailure = $derived(failure ?? wifiFailure);
     // Pushed page shown instead of the settings list
-    let subpage = $state<'wifi' | 'timezone' | 'firmware' | null>(null);
+    let subpage = $derived(navigation.page);
     let confirmForget = $state(false);
     let confirmRestart = $state(false);
     let actionFailure = $state<Failure | null>(null);
@@ -86,11 +87,11 @@
     // Another browser may have changed the settings. App.svelte loads them again after a restart
     onMount(() => { reload(); });
 
-    function show(page: typeof subpage) {
-        subpage = page;
-        actionFailure = null;
-        window.scrollTo({ top: 0 });
-    }
+    // Opening or leaving a page
+    $effect(() => {
+        navigation.page;
+        return () => actionFailure = null;
+    });
 
     // Asks the controller for something that ends in a restart. next: what to do meanwhile, failed: the title if
     // it refuses. address: see RestartNotice. Returns whether the controller took it, null if its answer got lost
@@ -184,16 +185,16 @@
 
 {#if subpage === 'wifi'}
     <div in:push={{ direction: 1 }}>
-        <WifiPage current={wifiSsid ?? ''} {address} onBack={() => show(null)} onJoin={joinWifi} failure={actionFailure}/>
+        <WifiPage current={wifiSsid ?? ''} {address} onBack={() => navigation.close()} onJoin={joinWifi} failure={actionFailure}/>
     </div>
 {:else if subpage === 'firmware'}
     <div in:push={{ direction: 1 }}>
-        <FirmwarePage status={updateStatus} failure={updateFailure} reload={loadUpdate} onBack={() => show(null)} onInstalled={updateInstalled}/>
+        <FirmwarePage status={updateStatus} failure={updateFailure} reload={loadUpdate} onBack={() => navigation.close()} onInstalled={updateInstalled}/>
     </div>
 {:else if subpage === 'timezone' && modifiedConfig}
     <div in:push={{ direction: 1 }}>
         <OptionsPage title="Time zone" backLabel="Settings" options={timezoneOptions}
-                     bind:value={modifiedConfig.timezone} onBack={() => show(null)}
+                     bind:value={modifiedConfig.timezone} onBack={() => navigation.close()}
                      footer="Applies once you save the settings."/>
     </div>
 {:else}
@@ -257,7 +258,7 @@
             <section class="card">
                 <h2 class="section-header">General</h2>
                 <div class="grouped">
-                    <button type="button" class="grouped-row pressable-row" onclick={() => show('timezone')}>
+                    <button type="button" class="grouped-row pressable-row" onclick={() => navigation.open('timezone')}>
                         <span class="min-w-0">Time zone <span class="note truncate">{timezoneLabel}</span></span>
                         <Icon name="chevron" class="ml-auto size-4 shrink-0 text-dim" strokeWidth={2}/>
                     </button>
@@ -276,10 +277,10 @@
                 <div class="grouped">
                     <div class="grouped-row">
                         <span class="min-w-0">WiFi <span class="note truncate">{wifiSsid ?? '—'}</span></span>
-                        <button type="button" class="btn ml-auto" disabled={restartStore.pending} onclick={() => show('wifi')}>Change network</button>
+                        <button type="button" class="btn ml-auto" disabled={restartStore.pending} onclick={() => navigation.open('wifi')}>Change network</button>
                     </div>
                     <button type="button" class="grouped-row pressable-row disabled:opacity-40"
-                            disabled={restartStore.pending} onclick={() => show('firmware')}>
+                            disabled={restartStore.pending} onclick={() => navigation.open('firmware')}>
                         <span class="min-w-0">Firmware <span class="note truncate">{updateStatus?.version ?? '—'}</span></span>
                         <span class="ml-auto flex shrink-0 items-center gap-2">
                             {#if updateStatus?.release?.updateAvailable}<span class="tag">Update available</span>{/if}

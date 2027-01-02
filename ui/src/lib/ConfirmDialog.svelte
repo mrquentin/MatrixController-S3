@@ -1,4 +1,7 @@
 <script lang="ts">
+    import {untrack} from "svelte";
+    import {navigation} from "$lib/services/navigation.svelte";
+
     // Alert-style confirmation: the action only runs once the user accepts it
     let { open = $bindable(false), title, message, confirmLabel, destructive = false, onConfirm }: {
         open?: boolean,
@@ -14,6 +17,13 @@
     $effect(() => {
         if (open && !dialog.open) dialog.showModal();
         else if (!open && dialog.open) dialog.close();
+    });
+
+    $effect(() => {
+        if (open) return untrack(() => navigation.openDialog(() => {
+            open = false;
+            return true;
+        }));
     });
 
     function confirm() {
