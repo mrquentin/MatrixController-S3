@@ -10,6 +10,7 @@
     import {inOrder} from "$lib/order";
     import {firmwareStore} from "$lib/services/firmware.svelte";
     import {forms, settingsForm} from "$lib/services/form.svelte";
+    import {navigation} from "$lib/services/navigation.svelte";
     import {restartStore} from "$lib/services/restart.svelte";
     import type {ConfigState, SystemConfig, SystemStatus} from "$lib/interfaces";
     import {FADE_MS} from "$lib/motion";
@@ -27,7 +28,7 @@
 
     let config = $state<ConfigState | null>(null);
     let configFailure = $state<Failure | null>(null);
-    let activeTab = $state('apps');
+    let activeTab = $derived(navigation.tab);
     let scrolled = $state(false);
 
     onMount(() => {
@@ -45,12 +46,6 @@
         restartStore.returns;
         untrack(() => { loadConfig(); });
     });
-
-    function navigate(tab: string) {
-        if (tab === activeTab) return;
-        activeTab = tab;
-        window.scrollTo({ top: 0 });
-    }
 
     const configLoads = inOrder();
 
@@ -120,7 +115,7 @@
                     <li>
                         <button type="button" aria-current={current ? 'page' : undefined}
                                 class="flex w-full flex-col items-center gap-0.5 rounded-field pt-1.5 pb-2 text-xs font-medium lg:h-11 lg:flex-row lg:gap-3 lg:px-3 lg:py-0 lg:text-[0.9375rem] {current ? 'lg:bg-soft' : 'text-dim lg:hover:bg-fill/50'}"
-                                onclick={() => navigate(tab.id)}>
+                                onclick={() => navigation.openTab(tab.id)}>
                             <span class="rounded-field px-4.5 py-1 transition-colors lg:bg-transparent lg:p-0 {current ? 'bg-soft text-primary' : ''}">
                                 <Icon name={tab.icon} class="size-5.5"/>
                             </span>
@@ -167,7 +162,7 @@
         {/if}
 
         {#key activeTab}
-            <div in:fade={{ duration: prefersReducedMotion.current ? 0 : FADE_MS }}>
+            <div in:fade={{ duration: prefersReducedMotion.current || navigation.animated ? 0 : FADE_MS }}>
                 {#if activeTab === 'apps'}
                     <Apps {config}/>
                 {:else}

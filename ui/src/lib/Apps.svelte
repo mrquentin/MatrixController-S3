@@ -2,6 +2,7 @@
     import type {AppsState, ConfigState} from "$lib/interfaces";
     import {appsStore} from "$lib/services/apps.svelte";
     import {appForm, rotationForm} from "$lib/services/form.svelte";
+    import {navigation} from "$lib/services/navigation.svelte";
     import {restartStore} from "$lib/services/restart.svelte";
     import {untrack} from "svelte";
     import {MediaQuery} from "svelte/reactivity";
@@ -20,9 +21,8 @@
     let apps = $derived(appsStore.state);
     let shownFailure = $derived(appsStore.stale && restartStore.away ? null : appsStore.failure);
     let retry = $derived(appsStore.stale ? () => appsStore.load() : undefined);
-    let openId = $state<string | null>(null);
-    let storeOpen = $state(false);
-    let rotationOpen = $state(false);
+    // An app's page is app:<id>, so that no app can be taken for one of the other pages
+    const appPage = (id: string) => `app:${id}`;
     let live = $state(false);
     let problem = $state('');
 
@@ -30,24 +30,13 @@
     const wide = new MediaQuery('(min-width: 64rem)');
 
     let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
-    let openApp = $derived(apps?.apps.find(a => a.id === openId));
+    let openApp = $derived(apps?.apps.find(a => appPage(a.id) === navigation.page));
 
-    function open(id: string | null) {
-        openId = id;
-        appsStore.seenFailure();
-        window.scrollTo({ top: 0 });
-    }
-
-    function openStore(open: boolean) {
-        storeOpen = open;
-        window.scrollTo({ top: 0 });
-    }
-
-    function openRotation(open: boolean) {
-        rotationOpen = open;
-        appsStore.seenFailure();
-        window.scrollTo({ top: 0 });
-    }
+    // Opening or leaving a page
+    $effect(() => {
+        navigation.page;
+        return () => appsStore.seenFailure();
+    });
 
     let rotating = $derived(!!apps?.rotation.enabled);
     let rotationNames = $derived(apps?.rotation.apps.map(turn => apps?.apps.find(({ id }) => id === turn.id)?.name ?? turn.id).join(', '));
@@ -79,16 +68,16 @@
     <div in:push={{ direction: 1 }}>
         {#key `${openApp.id} ${openApp.package?.source}`}
             <AppDetail app={openApp} active={apps?.active === openApp.id} failure={shownFailure} onRetry={retry}
-                       onActivate={() => appsStore.activate(openApp)} onBack={() => open(null)} manage={!!config}/>
+                       onActivate={() => appsStore.activate(openApp)} onBack={() => navigation.close()} manage={!!config}/>
         {/key}
     </div>
-{:else if storeOpen}
+{:else if navigation.page === 'store'}
     <div in:push={{ direction: 1 }}>
-        <AppStore onBack={() => openStore(false)}/>
+        <AppStore onBack={() => navigation.close()}/>
     </div>
-{:else if rotationOpen && apps}
+{:else if navigation.page === 'rotation' && apps}
     <div in:push={{ direction: 1 }}>
-        <RotationPage {apps} failure={shownFailure} onRetry={retry} onBack={() => openRotation(false)}/>
+        <RotationPage {apps} failure={shownFailure} onRetry={retry} onBack={() => navigation.close()}/>
     </div>
 {:else}
     <div in:push={{ direction: -1 }} class="grid gap-4">
@@ -105,7 +94,7 @@
                         <p class="note" role="status">{live ? 'On the panel now' : problem ? `${problem}. Trying again…` : 'Waiting for a picture…'}</p>
                     </div>
                     {#if activeApp}
-                        <button type="button" class="btn" onclick={() => open(activeApp.id)}>App settings</button>
+                        <button type="button" class="btn" onclick={() => navigation.open(appPage(activeApp.id))}>App settings</button>
                     {/if}
                     {#if wide.current && apps}
                         <div class="mt-auto border-t border-line pt-4">{@render rotation(apps)}</div>
@@ -125,7 +114,7 @@
                         <!-- The one on the panel has nothing left to show, so it opens as well -->
                         <button type="button" class="tile {isActive ? 'border-primary bg-soft' : 'border-line bg-base-100'}"
                                 aria-label={isActive ? `${app.name}, on the panel` : `Show ${app.name} on the panel`}
-                                onclick={() => isActive ? open(app.id) : appsStore.activate(app)}>
+                                onclick={() => isActive ? navigation.open(appPage(app.id)) : appsStore.activate(app)}>
                             <span class={isActive ? 'text-primary' : 'text-dim'}><AppIcon icon={app.package?.icon}/></span>
                             <span class="mt-3 block w-full truncate font-semibold">{app.name}</span>
                             <span class="note {warns ? 'text-warning' : isActive ? 'text-primary' : ''}">
@@ -133,7 +122,7 @@
                             </span>
                         </button>
                         <button type="button" class="absolute top-1 right-1 grid size-11 place-items-center rounded-field text-dim hover:text-base-content"
-                                aria-label="{app.name} settings" onclick={() => open(app.id)}>
+                                aria-label="{app.name} settings" onclick={() => navigation.open(appPage(app.id))}>
                             <Icon name="settings" class="size-5"/>
                         </button>
                     </li>
@@ -141,7 +130,7 @@
                 <!-- Not in the simulator, which has no internet to get apps from -->
                 {#if config}
                     <li>
-                        <button type="button" class="tile border-line bg-base-100" onclick={() => openStore(true)}>
+                        <button type="button" class="tile border-line bg-base-100" onclick={() => navigation.open('store')}>
                             <span class="text-dim"><Icon name="plus"/></span>
                             <span class="mt-3 block font-semibold">Get apps</span>
                             <span class="note">Browse the catalog</span>
@@ -166,7 +155,7 @@
             </p>
         </div>
         <div class="flex gap-2">
-            <button type="button" class="btn" aria-label="Edit the rotation" onclick={() => openRotation(true)}>{turns.length ? 'Edit' : 'Set up'}</button>
+            <button type="button" class="btn" aria-label="Edit the rotation" onclick={() => navigation.open('rotation')}>{turns.length ? 'Edit' : 'Set up'}</button>
             {#if rotating || turns.length > 1}
                 <button type="button" class="btn" onclick={() => appsStore.rotate(!rotating)} aria-label="{rotating ? 'Stop' : 'Start'} the rotation">
                     {rotating ? 'Stop' : 'Start'}

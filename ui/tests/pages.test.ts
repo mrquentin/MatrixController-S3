@@ -16,6 +16,7 @@ let reload: ReturnType<typeof vi.fn>;
 let removed: string[];
 let restartStore: typeof import('../src/lib/services/restart.svelte')['restartStore'];
 let close: () => void;
+let browser: ReturnType<typeof createHistory>;
 
 function createBoard() {
     return {
@@ -29,6 +30,27 @@ function createBoard() {
         update: {} as Partial<UpdateStatus>,
     };
 }
+
+// The browser's history. Like in a real one, going back takes a moment
+function createHistory() {
+    const entries: unknown[] = [null];
+    let at = 0;
+    return {
+        get state() { return entries[at]; },
+        get depth() { return at; },
+        replaceState(state: unknown) { entries[at] = structuredClone(state); },
+        pushState(state: unknown) { entries.splice(++at, Infinity, structuredClone(state)); },
+        go(steps: number) {
+            setTimeout(() => {
+                if (!entries[at + steps]) throw new Error('Left the page');
+                at += steps;
+                onPopState(new PopStateEvent('popstate', { state: entries[at] as object }));
+            }, 5);
+        },
+    };
+}
+let onPopState: (event: PopStateEvent) => void;
+let listening: { mockRestore: () => void };
 
 function read(path: string): unknown {
     switch (path) {
@@ -154,6 +176,14 @@ beforeEach(async () => {
     vi.stubGlobal('fetch', answer);
     vi.stubGlobal('location', { reload });
     vi.stubGlobal('scrollTo', () => {});
+    browser = createHistory();
+    vi.stubGlobal('history', browser);
+    // Only the page under test may hear about it, not the ones from earlier tests
+    const listen = window.addEventListener.bind(window);
+    listening = vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: any, options?: any) => {
+        if (type === 'popstate') onPopState = listener;
+        else listen(type, listener, options);
+    });
     vi.stubGlobal('WebSocket', class { constructor() { setTimeout(() => (this as any).onopen(), 0); } });
     vi.stubGlobal('XMLHttpRequest', class {
         upload = {};
@@ -177,9 +207,80 @@ beforeEach(async () => {
 afterEach(() => {
     restartStore.notice = null;
     close();
+    listening.mockRestore();
     document.body.innerHTML = '';
     vi.useRealTimers();
     vi.unstubAllGlobals();
+});
+
+describe('going back', () => {
+    const title = () => find('main h1').textContent;
+    const back = async () => { browser.go(-1); await pass(); };
+
+    it('returns to the page before, across tabs', async () => {
+        await openText();
+        await tab('Settings');
+        await click('Firmware');
+        expect(title()).toBe('Firmware');
+        await back();
+        expect(title()).toBe('Settings');
+        await back();
+        expect(title()).toBe('Text');
+        await back();
+        expect(title()).toBe('Apps');
+        expect(browser.depth).toBe(0);
+    });
+
+    it('takes no extra step after the page\'s own back button', async () => {
+        await openText();
+        await click('Apps');
+        expect(title()).toBe('Apps');
+        expect(browser.depth).toBe(0);
+    });
+
+    it('can be followed by another page at once', async () => {
+        await openText();
+        find('main button', 'Apps').click();
+        await pass(0);
+        find('nav button', 'Status').click();
+        await pass();
+        expect(title()).toBe('Status');
+        expect(browser.depth).toBe(1);
+        await back();
+        expect(title()).toBe('Apps');
+    });
+
+    it('closes a dialog and keeps the page', async () => {
+        await tab('Settings');
+        await openWifi('Other');
+        await click('Join network');
+        await back();
+        expect(document.querySelector('dialog[open]')).toBeNull();
+        expect(value(NETWORK)).toBe('Other');
+        await click('Join network');
+        await confirm('Cancel');
+        expect(browser.depth).toBe(2);
+        await back();
+        expect(title()).toBe('Settings');
+    });
+
+    it('leaves a dialog open while its change is under way', async () => {
+        board.update = { release: { repo: 'a/b', checkIntervalHours: 24, busy: false, job: 'check', checkedSecondsAgo: 60, latest: 'v1.1.0', updateAvailable: true } as UpdateStatus['release'] };
+        await tab('Settings');
+        await click('Firmware');
+        await click('Install v1.1.0');
+        await type('dialog[open] input', 'password1');
+        answers['POST /api/system/update/release/install'] = [{ after: 1000, status: 401 }];
+        await confirm('Install');
+        await back();
+        expect(find('dialog[open]').textContent).toContain('Working');
+        expect(browser.depth).toBe(3);
+        await pass(1000);
+        expect(find('dialog[open] [role=alert]').textContent).toBe('Error 401');
+        await back();
+        expect(document.querySelector('dialog[open]')).toBeNull();
+        expect(title()).toBe('Firmware');
+    });
 });
 
 describe('the rotation', () => {

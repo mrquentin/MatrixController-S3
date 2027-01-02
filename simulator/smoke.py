@@ -204,8 +204,8 @@ with sync_playwright() as playwright:
     page.locator("textarea").fill("Test matrix")
     button("Save changes").click()
     button("Saved").wait_for()
+    # Reloading keeps the open page
     page.reload()
-    page.get_by_text("Text", exact=True).click()
     assert page.locator("textarea").input_value() == "Test matrix"
     # Faults: a request in flight, one that fails, and a save that fails but still applies
     button("Apps").click()
@@ -218,6 +218,8 @@ with sync_playwright() as playwright:
     button("Start rotation").click()
     button("Stop rotation").wait_for()
     page.reload()
+    button("Stop rotation").wait_for()
+    button("Apps").click()
     page.get_by_text("Text, Weather").wait_for()
     page.get_by_label("Playback speed").select_option(label="10×")
     button("Show Text on the panel").wait_for()

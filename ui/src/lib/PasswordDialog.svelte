@@ -12,7 +12,9 @@
 </script>
 
 <script lang="ts">
+    import {untrack} from "svelte";
     import {catalogStore} from "$lib/services/catalog.svelte";
+    import {navigation} from "$lib/services/navigation.svelte";
 
     // Confirms a change to the installed apps or the firmware, asks for the update password unless it's known,
     // and stays open if the change fails
@@ -28,6 +30,15 @@
             error = null;
             dialog.showModal();
         } else if (!change && dialog.open) dialog.close();
+    });
+
+    let open = $derived(!!change);
+    $effect(() => {
+        if (open) return untrack(() => navigation.openDialog(() => {
+            if (running) return false;
+            change = null;
+            return true;
+        }));
     });
 
     // The on-screen keyboard covers the page rather than shrinking it: stay in the part that's left
