@@ -272,7 +272,9 @@ with sync_playwright() as playwright:
     page.wait_for_timeout(1500)
     assert memory() > page_alone * 1.5, f"{memory()} MB with a restarted board, {page_alone} MB without"
     button("Pause").click()
+    running = frame()
     button("Restart").click()
+    changed(running)  # A setting chosen before the restarted board has loaded applies from its start
     page.get_by_label("Orientation").select_option(label="Upright")
     page.get_by_text("once the apps are running").wait_for()
     page.get_by_label("Orientation").select_option(label="Auto")
