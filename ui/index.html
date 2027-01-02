@@ -17,7 +17,8 @@
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <title>Matrix Controller</title>
   </head>
-  <body>
+  <!-- iOS Safari only shows :active styles on a page that listens for touches -->
+  <body ontouchstart="">
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

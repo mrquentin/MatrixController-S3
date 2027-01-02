@@ -150,6 +150,46 @@
   .pressable-row:active {
     @apply bg-base-content/8;
   }
+
+  /* --visible-height is what the on-screen keyboard leaves, see PasswordDialog */
+  .dialog-box {
+    @apply max-w-sm rounded-box border border-base-content/10 bg-base-100 p-5 text-center;
+    max-height: calc(var(--visible-height, 100dvh) - 2rem);
+  }
+
+  .dialog-actions {
+    @apply mt-5 grid grid-cols-2 gap-3;
+  }
+
+  .dialog-button {
+    @apply flex min-h-12 items-center justify-center gap-2 rounded-box px-3 font-semibold;
+    --fill: color-mix(in oklab, var(--color-base-content) 10%, var(--color-base-100));
+    background-color: var(--fill);
+    touch-action: manipulation;
+    transition: transform 100ms ease-out, background-color 300ms ease, opacity 150ms ease;
+  }
+  .dialog-button-primary {
+    @apply text-primary-content;
+    --fill: var(--color-primary);
+  }
+  .dialog-button-destructive {
+    @apply text-error-content;
+    --fill: var(--color-error);
+  }
+  .dialog-button:disabled:not([aria-busy="true"]) {
+    opacity: 0.4;
+  }
+  @media (hover: hover) {
+    .dialog-button:hover:not(:disabled) {
+      background-color: color-mix(in oklab, var(--fill) 90%, var(--color-base-content));
+    }
+  }
+  /* At once, so that a short tap shows too, and then fades */
+  .dialog-button:active:not(:disabled) {
+    background-color: color-mix(in oklab, var(--fill) 70%, var(--color-base-content));
+    transform: scale(0.97);
+    transition-duration: 100ms, 0ms, 0ms;
+  }
 }
 
 @layer components {
@@ -227,7 +267,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pressable:active:not(:disabled) {
+  .pressable:active:not(:disabled),
+  .dialog-button:active:not(:disabled) {
     transform: none;
   }
   .switch::before {

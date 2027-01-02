@@ -3,13 +3,14 @@
     import {busyStore} from "$lib/services/busy.svelte";
     import {ENDPOINTS, UPDATE_PASSWORD_HEADER} from "$lib/config";
     import {formatBytes} from "$lib/format";
+    import {catalogStore} from "$lib/services/catalog.svelte";
     import {trackEdits} from "$lib/services/firmware.svelte";
     import {onMount} from "svelte";
     import {restartStore, type Moment} from "$lib/services/restart.svelte";
     import type {Failure} from "$lib/failures";
     import type {UpdateStatus} from "$lib/interfaces";
     import PageHeader from "$lib/PageHeader.svelte";
-    import ConfirmDialog from "$lib/ConfirmDialog.svelte";
+    import PasswordDialog, {type Change} from "$lib/PasswordDialog.svelte";
     import Icon from "$lib/Icon.svelte";
     import BackButton from "$lib/BackButton.svelte";
     import Alert from "$lib/Alert.svelte";
@@ -36,18 +37,16 @@
     let newPasswordValid = $derived(!!status && newPassword.length >= status.passwordMinLength
         && newPassword.length <= status.passwordMaxLength);
 
-    // Installing: the password goes with every update request
-    let password = $state('');
+    // Installing
+    let change = $state<Change | null>(null);
     let file = $state<File | null>(null);
     let fileInput = $state<HTMLInputElement>();
-    let confirmUpload = $state(false);
-    let confirmRelease = $state(false);
     let installError = $state<string | null>(null);
     let checkError = $state<string | null>(null);
     // 0-1 while this page is uploading a file
     let uploadProgress = $state<number | null>(null);
 
-    onMount(() => trackEdits(() => !!(currentPassword || newPassword || password || file)));
+    onMount(() => trackEdits(() => !!(currentPassword || newPassword || file)));
 
     let fileProblem = $derived(!file ? null
         : !file.name.toLowerCase().endsWith('.bin') ? 'Pick the firmware.bin of a build'
@@ -56,7 +55,7 @@
     let running = $derived(status?.state === 'running');
     let releaseBusy = $derived(!!status?.release?.busy);
     let installing = $derived(uploadProgress !== null || running || (releaseBusy && status?.release?.job === 'install'));
-    let canInstall = $derived(!!status?.passwordSet && password.length > 0 && !installing && status?.state !== 'installed');
+    let canInstall = $derived(!!status?.passwordSet && !installing && status?.state !== 'installed');
 
     // Progress of updates the board runs itself (release downloads, PlatformIO) comes from polling
     let boardProgress = $derived(status && status.size > 0 ? status.written / status.size : null);
@@ -116,7 +115,7 @@
             return;
         }
         // The new password is the one to install with from now on
-        password = sent.password;
+        catalogStore.password = sent.password;
         if (currentPassword === sent.current) currentPassword = '';
         if (newPassword === sent.password) newPassword = '';
         changingPassword = !!(currentPassword || newPassword);
@@ -130,14 +129,6 @@
         currentPassword = newPassword = '';
     }
 
-    // Asks before a long upload, which the board would otherwise only refuse at the end
-    async function verifyPassword(): Promise<boolean> {
-        const response = await apiRequest<null>(ENDPOINTS.UPDATE_VERIFY, "POST", undefined,
-            { [UPDATE_PASSWORD_HEADER]: password });
-        installError = response.error;
-        return !response.error;
-    }
-
     // XMLHttpRequest rather than fetch: only it reports upload progress
     function send(image: File): Promise<string | null> {
         return new Promise(resolve => {
@@ -145,7 +136,7 @@
             request.open('POST', ENDPOINTS.UPDATE);
             // Anything else (e.g. a form encoding) the board would try to parse instead of flashing
             request.setRequestHeader('Content-Type', 'application/octet-stream');
-            request.setRequestHeader(UPDATE_PASSWORD_HEADER, password);
+            request.setRequestHeader(UPDATE_PASSWORD_HEADER, catalogStore.password);
             request.upload.onprogress = event => {
                 if (event.lengthComputable) uploadProgress = event.loaded / event.total;
             };
@@ -158,8 +149,6 @@
     async function upload() {
         if (!file) return;
         installError = null;
-        if (!await busyStore.run(verifyPassword)) return;
-
         uploadProgress = 0;
         const since = { at: Date.now() };
         const error = await busyStore.run(() => send(file!));
@@ -192,12 +181,32 @@
         await reload();
     }
 
-    async function installRelease() {
-        installError = null;
-        const response = await busyStore.run(() => apiRequest<null>(ENDPOINTS.RELEASE_INSTALL, "POST", undefined,
-            { [UPDATE_PASSWORD_HEADER]: password }));
-        if (response.error) installError = response.error;
-        await reload();
+    function askUpload() {
+        change = {
+            title: `Install ${file!.name}?`,
+            message: `The controller restarts into the new firmware. If it doesn't start properly, it goes back to version ${status!.version}.`,
+            confirmLabel: 'Install',
+            run: async () => {
+                const problem = await catalogStore.verifyPassword();
+                // The page shows how far it is
+                if (!problem) upload();
+                return problem;
+            },
+        };
+    }
+
+    function askRelease() {
+        change = {
+            title: `Install ${status!.release!.latest}?`,
+            message: `The controller downloads it from GitHub, then restarts into it. If it doesn't start properly, it goes back to version ${status!.version}.`,
+            confirmLabel: 'Install',
+            run: async () => {
+                installError = null;
+                const problem = await catalogStore.installFirmware();
+                await reload();
+                return problem;
+            },
+        };
     }
 
     function pickFile(event: Event) {
@@ -322,13 +331,8 @@
                     Check now
                 </button>
                 {#if release.updateAvailable && status.passwordSet}
-                    <label class="grouped-row cursor-text">
-                        <span class="w-24 shrink-0">Password</span>
-                        <input bind:value={password} type="password" autocomplete="current-password"
-                               class="min-w-0 flex-1 bg-transparent outline-none" placeholder="Update password"/>
-                    </label>
                     <button type="button" class="grouped-row pressable-row font-semibold text-primary disabled:opacity-40"
-                            disabled={!canInstall || releaseBusy} onclick={() => confirmRelease = true}>
+                            disabled={!canInstall || releaseBusy} onclick={askRelease}>
                         Install {release.latest}
                     </button>
                 {/if}
@@ -351,11 +355,6 @@
         <section>
             <h2 class="section-header">Install from a file</h2>
             <div class="grouped">
-                <label class="grouped-row cursor-text">
-                    <span class="w-24 shrink-0">Password</span>
-                    <input bind:value={password} type="password" autocomplete="current-password"
-                           class="min-w-0 flex-1 bg-transparent outline-none" placeholder="Update password"/>
-                </label>
                 <button type="button" class="grouped-row pressable-row" disabled={installing} onclick={() => fileInput?.click()}>
                     <span class="shrink-0">File</span>
                     <span class="row-value truncate">{file ? `${file.name}, ${formatBytes(file.size)}` : 'Choose...'}</span>
@@ -382,7 +381,7 @@
         {/if}
 
         <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none disabled:bg-base-content/10 disabled:text-base-content/35"
-                disabled={!canInstall || !file || !!fileProblem || busyStore.active} onclick={() => confirmUpload = true}>
+                disabled={!canInstall || !file || !!fileProblem || busyStore.active} onclick={askUpload}>
             Install file
         </button>
 
@@ -414,10 +413,4 @@
 </div>
 {/if}
 
-<ConfirmDialog bind:open={confirmUpload} title="Install {file?.name ?? 'this file'}?"
-               message="The controller restarts into the new firmware. If it doesn't start properly, it goes back to version {status?.version}."
-               confirmLabel="Install" onConfirm={upload}/>
-
-<ConfirmDialog bind:open={confirmRelease} title="Install {status?.release?.latest ?? 'the latest release'}?"
-               message="The controller downloads it from GitHub, then restarts into it. If it doesn't start properly, it goes back to version {status?.version}."
-               confirmLabel="Install" onConfirm={installRelease}/>
+<PasswordDialog bind:change/>
