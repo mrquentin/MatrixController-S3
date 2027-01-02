@@ -10,7 +10,8 @@
 #include "apps/PsramJson.h"
 #include "display/Text.h"
 
-// Settings file: {"active": "clock", "apps": {"clock": {...settings}, "text": {...}}, "sources": {"text": "owner/name"}}
+// Settings file: {"active": "clock", "apps": {"clock": {...settings}, "text": {...}}, "sources": {"text": "owner/name"},
+//   "rotation": {"enabled": true, "apps": [{"id": "clock", "seconds": 30}, ...]}}
 // Registry: {"factory": ["text", ...], "files": 12, "repositories": ["owner/name"],
 //   "apps": [{"id", "file", "source", "trial", "crashes", "previous": {"file", "version", "config"}}]}
 
@@ -36,6 +37,10 @@ namespace {
     /// One that crashed the board has to do so for longer, or a crash every few minutes would go on forever
     constexpr uint32_t TrustedAfterMs = 60 * 60 * 1000;
     constexpr uint32_t MemoryRetryMs = 5000;
+
+    constexpr uint32_t MinTurnSeconds = 5;
+    constexpr uint32_t MaxTurnSeconds = 60 * 60;
+    constexpr uint32_t DefaultTurnSeconds = 30;
 
     /// A package in memory
     struct Package {
@@ -146,6 +151,7 @@ void AppManager::begin() {
     Entry* active = find(doc["active"] | "");
     if (!active && !_entries.empty()) active = _entries.front().get();
     switchTo(active);
+    applyRotation(doc["rotation"]);
 }
 
 void AppManager::loadRegistry() {
@@ -268,6 +274,7 @@ bool AppManager::step(const uint32_t nowMs) {
         }
     }
 
+    rotate(nowMs);
     Entry* entry = shown();
     if (!entry || !entry->problem.empty()) return cameIn;
     if (!_showing && entry == _active) show(*entry);
@@ -409,7 +416,6 @@ bool AppManager::start(Entry& entry) {
         return false;
     }
     entry.shownMs = millis();
-    entry.ranMs = 0;
     return configure(entry, settingsOf(entry.manifest.id, entry.source));
 }
 
@@ -423,6 +429,7 @@ void AppManager::stop(Entry& entry) {
 void AppManager::failed(Entry& entry, const std::string& reason) {
     const std::string kept = reason;  // may belong to the program
     stop(entry);
+    entry.ranMs = 0;
     if (++entry.failures < MaxFailures) return;
     entry.problem = kept;
     if (entry.onTrial && entry.previous) _toRollBack = entry.id();
@@ -439,7 +446,31 @@ void AppManager::show(Entry& entry) {
     _showing = true;
 }
 
+void AppManager::rotate(const uint32_t nowMs) {
+    if (!_rotating || !_allowed || !_active) return;
+    const auto turn = std::find_if(_rotation.begin(), _rotation.end(), [this](const Turn& other) { return other.id == _active->id(); });
+    // One that can't be shown, or isn't part of it, makes way at once
+    if (turn != _rotation.end() && _active->problem.empty() && !_active->waiting) {
+        if (!_turnStarted) {
+            _turnStarted = true;
+            _turnStartedMs = nowMs;
+        }
+        if (nowMs - _turnStartedMs < turn->seconds * 1000) return;
+    }
+    // From the one after it, or from the first
+    const size_t next = turn == _rotation.end() ? 0 : turn - _rotation.begin() + 1;
+    for (size_t i = 0; i < _rotation.size(); ++i) {
+        Entry* entry = find(_rotation[(next + i) % _rotation.size()].id);
+        if (!entry || entry == _active || !entry->problem.empty()) continue;
+        if (entry->waiting && static_cast<int32_t>(millis() - entry->retryMs) < 0) continue;
+        switchTo(entry);
+        return;
+    }
+    // Nobody else can be shown, so it stays until somebody can
+}
+
 void AppManager::switchTo(Entry* entry) {
+    _turnStarted = false;
     if (entry == _active) return;
     if (_active && _showing) {
         if (_active->builtIn) _active->builtIn->deactivate();
@@ -511,9 +542,46 @@ AppManager::Result AppManager::activate(const std::string_view id) {
             entry->waiting = false;
             if (_toRollBack == id) _toRollBack.clear();
         }
+        _rotating = false;
         switchTo(entry);
     }
     if (recovered && !saveRegistry()) LOGF("Apps: couldn't save the installed apps\n");
+    return saveSettings() ? Result::Ok : Result::NotSaved;
+}
+
+void AppManager::applyRotation(const JsonObjectConst changes) {
+    if (const JsonArrayConst apps = changes["apps"]; !apps.isNull()) {
+        _rotation.clear();
+        for (const JsonObjectConst app : apps) {
+            const std::string id = app["id"] | "";
+            const bool known = std::any_of(_rotation.begin(), _rotation.end(), [&id](const Turn& turn) { return turn.id == id; });
+            if (known || !find(id)) continue;
+            _rotation.push_back({id, std::clamp(app["seconds"] | DefaultTurnSeconds, MinTurnSeconds, MaxTurnSeconds)});
+        }
+    }
+    const bool wasRotating = _rotating;
+    _rotating = (changes["enabled"] | _rotating) && _rotation.size() > 1;
+    // The app that is shown gets a whole turn
+    if (!wasRotating) _turnStarted = false;
+}
+
+void AppManager::writeRotation(JsonObject out) const {
+    out["enabled"] = _rotating;
+    JsonArray apps = out["apps"].to<JsonArray>();
+    for (const Turn& turn : _rotation) {
+        JsonObject app = apps.add<JsonObject>();
+        app["id"] = turn.id;
+        app["seconds"] = turn.seconds;
+    }
+}
+
+AppManager::Result AppManager::setRotation(const JsonObjectConst changes, JsonObject result) {
+    std::lock_guard changing(_changing);
+    {
+        std::lock_guard lock(_mutex);
+        applyRotation(changes);
+        writeRotation(result);
+    }
     return saveSettings() ? Result::Ok : Result::NotSaved;
 }
 
@@ -724,6 +792,7 @@ const char* AppManager::remove(const std::string_view idView, const bool withSet
         if (wasActive) {
             _active = _entries.front().get();
             _showing = false;
+            _turnStarted = false;
         }
     }
     if (!saveRegistry()) {
@@ -745,6 +814,8 @@ const char* AppManager::remove(const std::string_view idView, const bool withSet
         } else {
             _sources[id] = old->source;
         }
+        _rotation.erase(std::remove_if(_rotation.begin(), _rotation.end(), [&id](const Turn& turn) { return turn.id == id; }), _rotation.end());
+        applyRotation({});  // it may have been one of the last two
     }
     if (!saveSettings()) LOGF("Apps: couldn't save the settings\n");
     deleteUnusedPackages();
@@ -791,6 +862,7 @@ void AppManager::describe(JsonObject out) {
     std::lock_guard lock(_mutex);
 
     out["active"] = _active ? _active->id() : nullptr;
+    writeRotation(out["rotation"].to<JsonObject>());
     JsonArray list = out["apps"].to<JsonArray>();
     for (const auto& app : _entries) {
         JsonObject entry = list.add<JsonObject>();
@@ -817,8 +889,15 @@ void AppManager::describe(JsonObject out) {
     }
 }
 
+void AppManager::describeActive(JsonObject out) {
+    std::lock_guard lock(_mutex);
+    out["active"] = _active ? _active->id() : nullptr;
+    out["rotating"] = _rotating;
+}
+
 void AppManager::snapshotSettings(JsonDocument& doc) const {
     doc["active"] = _active ? _active->id() : nullptr;
+    writeRotation(doc["rotation"].to<JsonObject>());
     JsonObject apps = doc["apps"].to<JsonObject>();
     apps.set(_settings.as<JsonObjectConst>());
     for (const auto& entry : _entries) {

@@ -24,7 +24,7 @@ describe('requestFailure', () => {
 
 describe('settleSwitch', () => {
     const text = { id: 'text', name: 'Text' };
-    const board = (active: string) => ok<AppsState>({ active, apps: [] });
+    const board = (active: string) => ok<AppsState>({ active, rotation: { enabled: false, apps: [] }, apps: [] });
 
     it('follows the board when the switch was applied but not saved', () => {
         expect(settleSwitch(notSaved, text, 'clock', board('text'))).toEqual({

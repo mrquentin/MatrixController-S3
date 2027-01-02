@@ -31,6 +31,34 @@ async function saveBrightness(form: SettingsForm<Settings>, change: ApiResponse<
     });
 }
 
+describe('a list', () => {
+    type List = { apps: { id: string, seconds: number }[] };
+    const list = (...ids: string[]): List => ({ apps: ids.map(id => ({ id, seconds: 30 })) });
+    function openList(...ids: string[]) {
+        const form = new SettingsForm<List>();
+        form.sync(list(...ids));
+        return form;
+    }
+
+    it('follows the board until it\'s edited, and is then kept as a whole', () => {
+        const form = openList('a', 'b');
+        form.sync(list('b'));
+        expect(form.values).toEqual(list('b'));
+        form.values!.apps.push({ id: 'c', seconds: 30 });
+        form.sync(list('a'));
+        expect(form.values).toEqual(list('b', 'c'));
+        expect(form.dirty).toBe(true);
+    });
+
+    it('takes what the board corrected', async () => {
+        const form = openList('a');
+        form.values!.apps.push({ id: 'gone', seconds: 1 });
+        await form.save(async () => ok({}), async () => ok(list('a')));
+        expect(form.values).toEqual(list('a'));
+        expect(form.dirty).toBe(false);
+    });
+});
+
 describe('editing a setting back while it\'s being saved', () => {
     const cases: { name: string, change: ApiResponse<any>, reread: ApiResponse<Settings>, board: number }[] = [
         { name: 'saved', change: saved, reread: ok(withBrightness(100)), board: 100 },

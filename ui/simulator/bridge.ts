@@ -74,14 +74,25 @@ export function memoryBytes() {
     return matrix.HEAPU8.byteLength + boardMemoryBytes()
 }
 
+const CHANGES: Record<string, string> = {
+    [ENDPOINTS.APP_ACTIVE]: 'activate',
+    [ENDPOINTS.APP_ROTATION]: 'rotate',
+    [ENDPOINTS.APP_CONFIG]: 'configure',
+}
+
 // Only this Vite target redirects the app library's requests into WebAssembly.
 export async function apiRequest<T>(url: string, method = 'GET', body?: unknown): Promise<ApiResponse<T>> {
     try {
         if (url === ENDPOINTS.APPS && method === 'GET') return {data: call('describe'), error: null}
-        if (method !== 'POST' || ![ENDPOINTS.APP_ACTIVE, ENDPOINTS.APP_CONFIG].includes(url))
+        if (url === ENDPOINTS.APP_ACTIVE && method === 'GET') {
+            const now = call('active')
+            active.set(now.active ?? '')
+            return {data: now, error: null}
+        }
+        if (method !== 'POST' || !Object.hasOwn(CHANGES, url))
             throw new Error('Unsupported simulator request')
         try {
-            const data = call(url === ENDPOINTS.APP_ACTIVE ? 'activate' : 'configure', body)
+            const data = call(CHANGES[url], body)
             // Not after an error: another tab may have saved something newer meanwhile
             if (keepsSettings) localStorage.setItem(key, matrix.ccall('savedApps', 'string', [], [])!)
             return {data, error: null}

@@ -15,6 +15,7 @@ export const ENDPOINTS = {
     RELEASE_INSTALL:  '/api/system/update/release/install',
     APPS:             '/api/apps',
     APP_ACTIVE:       '/api/apps/active',
+    APP_ROTATION:     '/api/apps/rotation',
     APP_CONFIG:       '/api/apps/config',
     APP_CATALOG:      '/api/apps/catalog',
     CATALOG_REFRESH:  '/api/apps/catalog/refresh',

@@ -209,6 +209,25 @@ with sync_playwright() as playwright:
     assert page.locator("textarea").input_value() == "Test matrix"
     # Faults: a request in flight, one that fails, and a save that fails but still applies
     button("Apps").click()
+    # Two apps take turns, also after the page is opened again, until one is shown
+    page.get_by_text("Rotate apps").click()
+    button("Add Text").click()
+    button("Add Weather").click()
+    page.get_by_label("Time for Text").select_option(label="5 s")
+    page.get_by_label("Time for Weather").select_option(label="10 s")
+    button("Start rotation").click()
+    button("Stop rotation").wait_for()
+    page.reload()
+    page.get_by_text("Text, Weather").wait_for()
+    page.get_by_label("Playback speed").select_option(label="10×")
+    button("Show Text on the panel").wait_for()
+    button("Show Weather on the panel").wait_for()
+    button("Show Text on the panel").wait_for()
+    button("Stop the rotation").click()
+    button("Start the rotation").wait_for()
+    page.get_by_label("Playback speed").select_option(label="1×")
+    if button("Show Text on the panel").count():
+        button("Show Text on the panel").click()
     page.get_by_text("Network and storage").click()
     page.get_by_label("Network delay (ms)").fill("60000")
     page.get_by_label("Playback speed").select_option(label="10×")
@@ -294,4 +313,4 @@ with sync_playwright() as playwright:
     boxed.get_by_label("Sample weather").wait_for(timeout=5000)
     assert not errors, errors
     browser.close()
-    print("Passed clock, weather, F1 sessions and playback, scrolling text, clips, persistence, faults, orientation, restarts, setup mode and licences")
+    print("Passed clock, weather, F1 sessions and playback, scrolling text, clips, persistence, rotation, faults, orientation, restarts, setup mode and licences")
