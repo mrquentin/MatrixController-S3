@@ -1,0 +1,38 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(pio run *upload*)",
+      "Bash(* pio run *upload*)",
+      "Bash(pio run *erase*)",
+      "Bash(* pio run *erase*)",
+      "Bash(platformio run *upload*)",
+      "Bash(* platformio run *upload*)",
+      "Bash(platformio run *erase*)",
+      "Bash(* platformio run *erase*)",
+      "Bash(esptool*)",
+      "Bash(* esptool*)"
+    ],
+    "deny": [
+      "Edit(/include/ui/**)",
+      "Edit(/include/factory/**)",
+      "Edit(/include/FirmwareVersion.h)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/scripts/agents/run_tests.py"
+            ],
+            "timeout": 600,
+            "statusMessage": "Running the tests"
+          }
+        ]
+      }
+    ]
+  }
+}
