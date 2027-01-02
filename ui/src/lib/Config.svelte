@@ -16,9 +16,8 @@
     import {firmwareStore} from "$lib/services/firmware.svelte";
     import {settingsForm as form} from "$lib/services/form.svelte";
     import {restartStore, type Moment} from "$lib/services/restart.svelte";
-    import {themeStore, type ThemeMode} from "$lib/services/theme.svelte";
+    import {ACCENTS, themeStore, type ThemeMode} from "$lib/services/theme.svelte";
     import {ENDPOINTS, ORIENTATION_LABELS, TIMEZONES} from "$lib/config";
-    import PageHeader from "$lib/PageHeader.svelte";
     import SegmentedControl from "$lib/SegmentedControl.svelte";
     import SaveBar from "$lib/SaveBar.svelte";
     import Icon from "$lib/Icon.svelte";
@@ -199,21 +198,43 @@
     </div>
 {:else}
     <div in:push={{ direction: -1 }}>
-        <PageHeader title="Settings"/>
+        <h1 class="sr-only">Settings</h1>
 
         {#if actionFailure}
-            <div class="mb-6"><Alert {...actionFailure}/></div>
+            <div class="mb-4"><Alert {...actionFailure}/></div>
         {:else if loadFailure && !restartStore.away}
-            <div class="mb-6"><Alert {...loadFailure} onAction={loadAll}/></div>
+            <div class="mb-4"><Alert {...loadFailure} onAction={loadAll}/></div>
         {/if}
 
-        <div class="grid gap-8">
+        <div class="grid gap-4">
+
+            <section class="card">
+                <h2 class="section-header">Appearance</h2>
+                <div class="grouped">
+                    <div class="grouped-row flex-wrap">
+                        <span>Accent color</span>
+                        <div role="radiogroup" aria-label="Accent color" class="-mr-1.5 ml-auto flex">
+                            {#each ACCENTS as { name, hue } (hue)}
+                                <label class="grid h-10 w-9 cursor-pointer place-items-center" style="--hue: {hue}" title={name}>
+                                    <input type="radio" name="accent" value={hue} aria-label={name} class="accent"
+                                           checked={themeStore.hue === hue} onchange={() => themeStore.setAccent(hue)}/>
+                                </label>
+                            {/each}
+                        </div>
+                    </div>
+                    <div class="grouped-row">
+                        <span>Theme</span>
+                        <SegmentedControl label="Theme" options={themeOptions} bind:value={theme}/>
+                    </div>
+                </div>
+                <p class="section-footer">Changes at once, in this browser only.</p>
+            </section>
 
             {#if modifiedConfig && limits}
-            <section>
+            <section class="card">
                 <h2 class="section-header">Panel</h2>
                 <div class="grouped">
-                    <div class="grouped-row flex-col items-stretch gap-2 py-3">
+                    <div class="grouped-row flex-col items-stretch gap-2 pb-4">
                         <div class="flex items-center">
                             <span>Brightness</span>
                             <span class="row-value">{brightnessPercent}%</span>
@@ -222,35 +243,24 @@
                                bind:value={modifiedConfig.display.brightness} class="slider"
                                style="--fill: {brightnessPercent}%"/>
                     </div>
-                    <div class="grouped-row">
-                        <span class="shrink-0">Orientation</span>
-                        <div class="ml-auto w-56">
-                            <SegmentedControl label="Orientation" options={orientationOptions} bind:value={modifiedConfig.display.orientation}/>
-                        </div>
+                    <div class="grouped-row flex-wrap">
+                        <span>Orientation <span class="note">Auto follows how the panel hangs</span></span>
+                        <SegmentedControl label="Orientation" options={orientationOptions} bind:value={modifiedConfig.display.orientation}/>
                     </div>
                     <label class="grouped-row cursor-pointer">
-                        <span>Double buffering</span>
+                        <span>Double buffering <span class="note">Applies after a restart</span></span>
                         <input type="checkbox" bind:checked={modifiedConfig.display.doubleBuffer} class="switch ml-auto"/>
                     </label>
                 </div>
-                <p class="section-footer">Auto turns the picture over when the panel is hung upside down, using the board's accelerometer. Brightness and orientation apply when you save. Double buffering takes effect after the controller restarts.</p>
             </section>
 
-            <section>
-                <h2 class="section-header">Time</h2>
+            <section class="card">
+                <h2 class="section-header">General</h2>
                 <div class="grouped">
                     <button type="button" class="grouped-row pressable-row" onclick={() => show('timezone')}>
-                        <span class="shrink-0">Time zone</span>
-                        <span class="row-value">{timezoneLabel}</span>
-                        <Icon name="chevron" class="size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
+                        <span class="min-w-0">Time zone <span class="note truncate">{timezoneLabel}</span></span>
+                        <Icon name="chevron" class="ml-auto size-4 shrink-0 text-dim" strokeWidth={2}/>
                     </button>
-                </div>
-                <p class="section-footer">Used by the Clock app. Daylight saving time is handled automatically.</p>
-            </section>
-
-            <section>
-                <h2 class="section-header">Developer</h2>
-                <div class="grouped">
                     <label class="grouped-row cursor-pointer">
                         <span>Debug logging</span>
                         <input type="checkbox" bind:checked={modifiedConfig.debug} class="switch ml-auto"/>
@@ -261,53 +271,26 @@
             <SaveBar {form} onSave={save}/>
             {/if}
 
-            <section>
-                <h2 class="section-header">Appearance</h2>
-                <div class="grouped">
-                    <div class="grouped-row">
-                        <SegmentedControl label="Appearance" options={themeOptions} bind:value={theme}/>
-                    </div>
-                </div>
-                <p class="section-footer">Stored in this browser only.</p>
-            </section>
-
-            <section>
-                <h2 class="section-header">WiFi</h2>
-                <div class="grouped">
-                    <div class="grouped-row">
-                        <span>Network</span>
-                        <span class="row-value">{wifiSsid ?? '—'}</span>
-                    </div>
-                    <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40"
-                            disabled={restartStore.pending} onclick={() => show('wifi')}>
-                        <span>Change network</span>
-                        <Icon name="chevron" class="ml-auto size-4 text-base-content/30" strokeWidth={2.5}/>
-                    </button>
-                    <button type="button" class="grouped-row pressable-row text-error disabled:opacity-40"
-                            disabled={restartStore.pending} onclick={() => confirmForget = true}>
-                        Forget network
-                    </button>
-                </div>
-                <p class="section-footer">Forgetting the network restarts the controller in setup mode, with its own WiFi network shown on the panel.</p>
-            </section>
-
-            <section>
+            <section class="card">
                 <h2 class="section-header">Device</h2>
                 <div class="grouped">
+                    <div class="grouped-row">
+                        <span class="min-w-0">WiFi <span class="note truncate">{wifiSsid ?? '—'}</span></span>
+                        <button type="button" class="btn ml-auto" disabled={restartStore.pending} onclick={() => show('wifi')}>Change network</button>
+                    </div>
                     <button type="button" class="grouped-row pressable-row disabled:opacity-40"
                             disabled={restartStore.pending} onclick={() => show('firmware')}>
-                        <span class="shrink-0">Firmware</span>
-                        <span class="row-value truncate">{updateStatus?.version ?? '—'}</span>
-                        {#if updateStatus?.release?.updateAvailable}
-                            <span class="badge badge-primary badge-sm shrink-0">Update available</span>
-                        {/if}
-                        {#if updateStatus?.rolledBack}<Icon name="warning" class="size-4 shrink-0 text-warning"/>{/if}
-                        <Icon name="chevron" class="size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
+                        <span class="min-w-0">Firmware <span class="note truncate">{updateStatus?.version ?? '—'}</span></span>
+                        <span class="ml-auto flex shrink-0 items-center gap-2">
+                            {#if updateStatus?.release?.updateAvailable}<span class="tag">Update available</span>{/if}
+                            {#if updateStatus?.rolledBack}<Icon name="warning" class="size-5 text-warning"/>{/if}
+                            <Icon name="chevron" class="size-4 text-dim" strokeWidth={2}/>
+                        </span>
                     </button>
-                    <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40"
-                            disabled={restartStore.pending} onclick={() => confirmRestart = true}>
-                        Restart controller
-                    </button>
+                </div>
+                <div class="actions">
+                    <button type="button" class="btn" disabled={restartStore.pending} onclick={() => confirmRestart = true}>Restart controller</button>
+                    <button type="button" class="btn btn-destructive" disabled={restartStore.pending} onclick={() => confirmForget = true}>Forget network</button>
                 </div>
             </section>
 
@@ -322,3 +305,18 @@
 <ConfirmDialog bind:open={confirmRestart} title="Restart the controller?"
                message="It takes a few seconds, and the panel shows its start-up screens again."
                confirmLabel="Restart" onConfirm={restart}/>
+
+<style>
+    .accent {
+        appearance: none;
+        width: 1.625rem;
+        height: 1.625rem;
+        border-radius: 0.5rem;
+        /* Not --color-primary: that is made of the page's own hue */
+        background: light-dark(oklch(0.5 0.16 var(--hue)), oklch(0.75 0.16 var(--hue)));
+        cursor: pointer;
+    }
+    .accent:checked {
+        box-shadow: 0 0 0 2px var(--color-base-100), 0 0 0 4px var(--color-base-content);
+    }
+</style>

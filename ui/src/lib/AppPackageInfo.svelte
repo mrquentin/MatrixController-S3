@@ -46,7 +46,7 @@
     }
 </script>
 
-<section>
+<section class="card">
     <h2 class="section-header">About</h2>
     <div class="grouped">
         <div class="grouped-row">
@@ -57,16 +57,14 @@
             <span class="shrink-0">From</span>
             <span class="row-value truncate">{info.source || 'A file'}</span>
         </div>
-        {#if update}
-            <button type="button" class="grouped-row pressable-row font-semibold text-primary" onclick={askUpdate}>Update to {update.version}</button>
-        {/if}
-        {#if info.previousVersion}
-            <button type="button" class="grouped-row pressable-row text-primary" onclick={askRollBack}>Go back to {info.previousVersion}</button>
-        {/if}
-        <button type="button" class="grouped-row pressable-row text-error" onclick={() => askRemove(false)}>Remove app</button>
-        <button type="button" class="grouped-row pressable-row text-error" onclick={() => askRemove(true)}>Remove app and its settings</button>
     </div>
     <p class="section-footer">{describePermissions(info.permissions).join('. ')}.</p>
+    <div class="actions">
+        {#if update}<button type="button" class="btn btn-primary" onclick={askUpdate}>Update to {update.version}</button>{/if}
+        {#if info.previousVersion}<button type="button" class="btn" onclick={askRollBack}>Go back to {info.previousVersion}</button>{/if}
+        <button type="button" class="btn btn-destructive" onclick={() => askRemove(false)}>Remove app</button>
+        <button type="button" class="btn btn-destructive" onclick={() => askRemove(true)}>Remove app and its settings</button>
+    </div>
 </section>
 
 <PasswordDialog bind:change/>

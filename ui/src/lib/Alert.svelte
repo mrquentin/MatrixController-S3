@@ -12,13 +12,13 @@
     } = $props();
 </script>
 
-<div role={info ? undefined : 'alert'} class="flex items-start gap-3 rounded-box px-4 py-3 {info ? 'bg-primary/10 text-primary' : 'bg-error/10 text-error'}">
-    <Icon name={info ? 'refresh' : 'warning'} class="mt-0.5 size-5 shrink-0"/>
+<div role={info ? undefined : 'alert'} class="flex items-start gap-3 rounded-box border px-4 py-3 {info ? 'border-primary/40 bg-soft' : 'border-error/40 bg-error/10'}">
+    <Icon name={info ? 'refresh' : 'warning'} class="mt-0.5 size-5 shrink-0 {info ? 'text-primary' : 'text-error'}"/>
     <div>
         <p class="font-semibold">{title}</p>
-        <p class="text-[0.875rem] {info ? 'text-base-content/70' : 'opacity-80'}">{message}</p>
+        <p class="text-sm">{message}</p>
         {#if onAction}
-            <button type="button" class="pressable mt-2 h-8 rounded-full bg-current/12 px-3.5 text-[0.8125rem] font-semibold disabled:opacity-40"
+            <button type="button" class="btn mt-2.5"
                     onclick={onAction} disabled={busyStore.active}>
                 {action}
             </button>

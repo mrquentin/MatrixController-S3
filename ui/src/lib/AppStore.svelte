@@ -100,64 +100,62 @@
 
 <PageHeader title="Get apps" subtitle={catalog?.busy && !catalog.installing ? 'Looking for apps...' : undefined}/>
 
-<div class="grid gap-8">
+<div class="grid max-w-170 gap-4">
     {#if catalogStore.failure}
         <Alert {...catalogStore.failure} onAction={() => catalogStore.open()}/>
     {/if}
 
     {#each catalog?.repositories ?? [] as repository (repository.name)}
-        <section>
+        <section class="card">
             <h2 class="section-header">{repository.official ? 'Official apps' : repository.name}</h2>
             <ul class="grouped">
                 {#each repository.apps as app (app.id)}
                     {@const what = action(repository, app)}
                     <li class="grouped-row gap-3">
-                        <AppIcon icon={app.icon} tint={app.tint}/>
+                        <span class="self-start pt-1 text-dim"><AppIcon icon={app.icon}/></span>
                         <span class="min-w-0">
-                            <span class="block truncate">{app.name}</span>
-                            <span class="block text-[0.8125rem] text-base-content/70">{app.description}</span>
-                            <span class="block text-[0.8125rem] text-base-content/50">{note(repository, app)}</span>
+                            <span class="block truncate font-semibold">{app.name}</span>
+                            <span class="note">{app.description}</span>
+                            <span class="note">{note(repository, app)}</span>
                         </span>
                         {#if what}
-                            <button type="button" class="pressable ml-auto h-7 shrink-0 rounded-full bg-primary/12 px-3.5 text-[0.8125rem] font-semibold text-primary disabled:opacity-40"
+                            <button type="button" class="btn ml-auto {what === 'Replace' ? '' : 'btn-primary'}"
                                     disabled={catalog?.busy} onclick={() => ask(repository, app)} aria-label="{what} {app.name}">
                                 {what}
                             </button>
                         {/if}
                     </li>
                 {:else}
-                    <li class="grouped-row text-base-content/55">
+                    <li class="grouped-row text-dim">
                         {repository.error ?? (repository.checkedSecondsAgo === undefined ? 'Not looked up yet' : 'No apps')}
                     </li>
                 {/each}
-                {#if !repository.official}
-                    <li><button type="button" class="grouped-row pressable-row text-error" onclick={() => askForget(repository)}>Remove repository</button></li>
-                {/if}
             </ul>
             {#if repository.error && repository.apps.length}
                 <p class="section-footer text-error!">This list may be out of date: {repository.error}</p>
             {/if}
+            {#if !repository.official}
+                <div class="actions"><button type="button" class="btn btn-destructive" onclick={() => askForget(repository)}>Remove repository</button></div>
+            {/if}
         </section>
     {/each}
 
-    <div class="grouped">
-        <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40" disabled={!catalog || catalog.busy}
-                onclick={() => catalogStore.refresh()}>
-            <Icon name="refresh" class="size-5" strokeWidth={2}/>
-            Look for apps and updates
-        </button>
-    </div>
+    <button type="button" class="btn btn-large lg:justify-self-start lg:px-5" disabled={!catalog || catalog.busy} onclick={() => catalogStore.refresh()}>
+        <Icon name="refresh" class="size-5"/>
+        Look for apps and updates
+    </button>
 
-    <section>
+    <section class="card">
         <h2 class="section-header">More places to get apps</h2>
-        <form class="grouped" onsubmit={askAdd}>
-            <label class="grouped-row cursor-text">
-                <span class="shrink-0">Repository</span>
-                <input bind:value={repositoryName} type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="owner/name on GitHub"
-                       class="min-w-0 flex-1 bg-transparent text-right outline-none"/>
+        <form onsubmit={askAdd}>
+            <label class="grouped-row flex-col items-stretch gap-1.5">
+                Repository
+                <input bind:value={repositoryName} type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="owner/name on GitHub" class="input"/>
             </label>
-            <button type="submit" class="grouped-row pressable-row text-primary disabled:opacity-40" disabled={!repositoryName.trim() || catalog?.busy}>Add repository</button>
-            <button type="button" class="grouped-row pressable-row text-primary" onclick={() => fileInput?.click()}>Install from a file</button>
+            <div class="actions">
+                <button type="submit" class="btn" disabled={!repositoryName.trim() || catalog?.busy}>Add repository</button>
+                <button type="button" class="btn" onclick={() => fileInput?.click()}>Install from a file</button>
+            </div>
         </form>
         <input bind:this={fileInput} type="file" accept=".tar,application/x-tar" class="hidden" onchange={pickFile}/>
         <p class="section-footer">Apps can only draw on the panel and reach the addresses they list. They can't see your WiFi password or other apps.</p>

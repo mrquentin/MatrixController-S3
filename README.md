@@ -241,8 +241,8 @@ pauses the picture for a moment.
 
 ## Watching the panel from the web UI
 
-Status → Live view → Show displays what the panel shows now, about five times a second. Nothing is
-requested until it's opened, while the browser tab is hidden, or after it's closed.
+The Apps page shows what the panel shows now, about five times a second. Nothing is requested on the other
+pages or while the browser tab is hidden.
 
 - The picture is `GET /api/system/panel`: width and height (16-bit, little-endian), then red, green and
   blue bytes row by row, 24,580 bytes in all. It's read-only. Without a picture to give, the answer is 503
@@ -254,11 +254,12 @@ requested until it's opened, while the browser tab is hidden, or after it's clos
   asked for 3 seconds. Each picture on its way also takes about 10 KB of internal memory for the network.
   Without enough memory the page says so instead of showing an old picture, and the panel carries on.
 - The picture is always the right way up and in full colour, whatever the panel's orientation and brightness.
+  The light theme swaps its bright and dark colours, so white LEDs are black there.
 - Update progress and "Update failed" show like any other screen, but pictures come slower while the
   board writes to its flash. "Restarting..." stays until the board goes away; the page then dims the last
   picture, as it does after 2 seconds without a new one, and picks up again when the board is back on
   the network, usually at the screen with its address.
-- A screen drawn only once ("Restarting...", "Update failed") can't be shown if the live view was opened
+- A screen drawn only once ("Restarting...", "Update failed") can't be shown if the page was opened
   after it: the page waits for the next picture.
 - The test pattern, the WiFi connection screens and setup mode are never mirrored: the web UI isn't
   running then. So the setup network's password can't be read this way.

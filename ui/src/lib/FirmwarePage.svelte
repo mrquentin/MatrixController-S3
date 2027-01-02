@@ -215,31 +215,41 @@
     }
 </script>
 
+{#snippet passwordNote()}
+    {#if passwordError}
+        <p role="alert" class="section-footer text-error!">{passwordError}</p>
+    {:else if !status?.passwordSet}
+        <p class="section-footer">Updates are refused until a password is set. Anyone on your network who knows it can replace the firmware.</p>
+    {:else}
+        <p class="section-footer">Needed for every update, including flashing from PlatformIO over WiFi. Forgotten? Erasing the flash over USB clears it, along with the WiFi settings.</p>
+    {/if}
+{/snippet}
+
 <BackButton label="Settings" {onBack}/>
 
 <PageHeader title="Firmware" subtitle={status ? `Version ${status.version}` : undefined}/>
 
 <!-- The board may be too busy to answer during an upload, which tells by itself if it fails -->
 {#if failure && uploadProgress === null && !restartStore.away}
-    <div class="mb-6"><Alert {...failure} onAction={() => busyStore.run(reload)}/></div>
+    <div class="mb-4"><Alert {...failure} onAction={() => busyStore.run(reload)}/></div>
 {:else if !status}
-    <p class="text-base-content/55">Loading...</p>
+    <p class="text-dim">Loading...</p>
 {/if}
 
 {#if status}
-<div class="grid gap-8">
+<div class="grid max-w-170 gap-4">
 
     {#if status.rolledBack}
-        <div role="status" class="flex items-start gap-3 rounded-box bg-warning/15 px-4 py-3">
+        <div role="status" class="flex items-start gap-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3">
             <Icon name="warning" class="mt-0.5 size-5 shrink-0 text-warning"/>
             <div>
                 <p class="font-semibold">The last update was undone</p>
-                <p class="text-[0.875rem] text-base-content/70">It didn't start up properly, so the controller went back to this version.</p>
+                <p class="text-sm">It didn't start up properly, so the controller went back to this version.</p>
             </div>
         </div>
     {/if}
 
-    <section>
+    <section class="card">
         <h2 class="section-header">Installed</h2>
         <div class="grouped">
             <div class="grouped-row">
@@ -256,7 +266,7 @@
         {/if}
     </section>
 
-    <section>
+    <section class="card">
         <h2 class="section-header">Update password</h2>
         {#if status.passwordSet && !changingPassword}
             <div class="grouped">
@@ -264,9 +274,10 @@
                     <span>Password</span>
                     <span class="row-value">{passwordSaved ? 'Saved' : 'Set'}</span>
                 </div>
-                <button type="button" class="grouped-row pressable-row text-primary" onclick={() => { changingPassword = true; passwordSaved = false; }}>
-                    Change password
-                </button>
+            </div>
+            {@render passwordNote()}
+            <div class="actions">
+                <button type="button" class="btn" onclick={() => { changingPassword = true; passwordSaved = false; }}>Change password</button>
             </div>
         {:else}
             <div class="grouped">
@@ -274,41 +285,32 @@
                     <label class="grouped-row cursor-text">
                         <span class="w-24 shrink-0">Current</span>
                         <input bind:value={currentPassword} type={showPasswords ? 'text' : 'password'} autocomplete="current-password"
-                               class="min-w-0 flex-1 bg-transparent outline-none" placeholder="Current password"/>
+                               class="input flex-1" placeholder="Current password"/>
                     </label>
                 {/if}
                 <label class="grouped-row cursor-text">
                     <span class="w-24 shrink-0">{status.passwordSet ? 'New' : 'Password'}</span>
                     <input bind:value={newPassword} type={showPasswords ? 'text' : 'password'} maxlength={status.passwordMaxLength}
-                           autocomplete="new-password" class="min-w-0 flex-1 bg-transparent outline-none"
+                           autocomplete="new-password" class="input flex-1"
                            placeholder="{status.passwordMinLength} characters or more"/>
-                    <button type="button" class="shrink-0 text-[0.8125rem] text-primary" onclick={() => showPasswords = !showPasswords}>
+                    <button type="button" class="shrink-0 text-sm font-semibold text-primary" onclick={() => showPasswords = !showPasswords}>
                         {showPasswords ? 'Hide' : 'Show'}
                     </button>
                 </label>
-                <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40"
-                        disabled={!newPasswordValid || (status.passwordSet && !currentPassword) || busyStore.active} onclick={savePassword}>
+            </div>
+            {@render passwordNote()}
+            <div class="actions">
+                <button type="button" class="btn btn-primary" disabled={!newPasswordValid || (status.passwordSet && !currentPassword) || busyStore.active} onclick={savePassword}>
                     {status.passwordSet ? 'Change password' : 'Set password'}
                 </button>
-                {#if status.passwordSet}
-                    <button type="button" class="grouped-row pressable-row" onclick={cancelPassword}>
-                        Cancel
-                    </button>
-                {/if}
+                {#if status.passwordSet}<button type="button" class="btn" onclick={cancelPassword}>Cancel</button>{/if}
             </div>
-        {/if}
-        {#if passwordError}
-            <p role="alert" class="section-footer text-error!">{passwordError}</p>
-        {:else if !status.passwordSet}
-            <p class="section-footer">Updates are refused until a password is set. Anyone on your network who knows it can replace the firmware.</p>
-        {:else}
-            <p class="section-footer">Needed for every update, including flashing from PlatformIO over WiFi. Forgotten? Erasing the flash over USB clears it, along with the WiFi settings.</p>
         {/if}
     </section>
 
     {#if status.release}
         {@const release = status.release}
-        <section>
+        <section class="card">
             <h2 class="section-header">Updates</h2>
             <div class="grouped">
                 <div class="grouped-row">
@@ -317,7 +319,7 @@
                         {release.latest ? `${release.latest}${release.publishedAt ? `, ${formatDate(release.publishedAt)}` : ''}` : '—'}
                     </span>
                     {#if release.updateAvailable}
-                        <span class="badge badge-primary badge-sm shrink-0">New</span>
+                        <span class="tag">New</span>
                     {/if}
                 </div>
                 <div class="grouped-row">
@@ -326,16 +328,6 @@
                         {releaseBusy && release.job === 'check' ? 'Checking...' : release.checkedSecondsAgo !== undefined ? formatAgo(release.checkedSecondsAgo) : 'Not yet'}
                     </span>
                 </div>
-                <button type="button" class="grouped-row pressable-row text-primary disabled:opacity-40"
-                        disabled={releaseBusy || installing} onclick={checkRelease}>
-                    Check now
-                </button>
-                {#if release.updateAvailable && status.passwordSet}
-                    <button type="button" class="grouped-row pressable-row font-semibold text-primary disabled:opacity-40"
-                            disabled={!canInstall || releaseBusy} onclick={askRelease}>
-                        Install {release.latest}
-                    </button>
-                {/if}
             </div>
             {#if checkError || release.error}
                 <p role="alert" class="section-footer text-error!">{checkError ? `Couldn't check for updates: ${checkError}` : release.error}</p>
@@ -348,17 +340,23 @@
             {:else}
                 <p class="section-footer">Looks for new releases of {release.repo} on GitHub, by itself every {release.checkIntervalHours} hours too.</p>
             {/if}
+            <div class="actions">
+                {#if release.updateAvailable && status.passwordSet}
+                    <button type="button" class="btn btn-primary" disabled={!canInstall || releaseBusy} onclick={askRelease}>Install {release.latest}</button>
+                {/if}
+                <button type="button" class="btn" disabled={releaseBusy || installing} onclick={checkRelease}>Check now</button>
+            </div>
         </section>
     {/if}
 
     {#if status.passwordSet}
-        <section>
+        <section class="card">
             <h2 class="section-header">Install from a file</h2>
             <div class="grouped">
                 <button type="button" class="grouped-row pressable-row" disabled={installing} onclick={() => fileInput?.click()}>
                     <span class="shrink-0">File</span>
                     <span class="row-value truncate">{file ? `${file.name}, ${formatBytes(file.size)}` : 'Choose...'}</span>
-                    <Icon name="chevron" class="size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
+                    <Icon name="chevron" class="size-4 shrink-0 text-dim" strokeWidth={2}/>
                 </button>
                 <input bind:this={fileInput} type="file" accept=".bin,application/octet-stream" class="hidden" onchange={pickFile}/>
             </div>
@@ -367,23 +365,21 @@
             {:else}
                 <p class="section-footer">The firmware.bin from a build, in .pio/build/adafruit_matrixportal_esp32s3. Your settings and WiFi are kept.</p>
             {/if}
+            <div class="actions">
+                <button type="button" class="btn btn-primary" disabled={!canInstall || !file || !!fileProblem || busyStore.active} onclick={askUpload}>Install file</button>
+            </div>
         </section>
 
         {#if progress !== null || installing}
             <section aria-live="polite">
-                <div class="mb-2 flex items-center text-[0.9375rem]">
+                <div class="mb-2 flex items-center">
                     <span>{status.source === 'release' ? 'Downloading and installing' : status.source === 'network' ? 'Flashing from PlatformIO' : 'Uploading'}</span>
-                    {#if progress !== null}<span class="ml-auto tabular-nums text-base-content/55">{Math.round(progress * 100)}%</span>{/if}
+                    {#if progress !== null}<span class="ml-auto tabular-nums text-dim">{Math.round(progress * 100)}%</span>{/if}
                 </div>
-                <progress class="progress progress-primary w-full" value={progress !== null ? progress * 100 : undefined} max="100"></progress>
-                <p class="section-footer">Keep the controller powered. The panel shows the progress too.</p>
+                <progress value={progress !== null ? progress * 100 : undefined} max="100"></progress>
+                <p class="note mt-2">Keep the controller powered. The panel shows the progress too.</p>
             </section>
         {/if}
-
-        <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none disabled:bg-base-content/10 disabled:text-base-content/35"
-                disabled={!canInstall || !file || !!fileProblem || busyStore.active} onclick={askUpload}>
-            Install file
-        </button>
 
     {/if}
 
@@ -393,7 +389,7 @@
             : `The controller carries on with version ${status.version}.`}"/>
     {/if}
 
-    <section>
+    <section class="card">
         <h2 class="section-header">PlatformIO over WiFi</h2>
         <div class="grouped">
             <div class="grouped-row">

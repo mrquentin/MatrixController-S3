@@ -16,16 +16,16 @@ namespace {
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
 <title>Matrix Controller setup</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:#f2f2f7;color:#1c1c1e}
-main{max-width:420px;margin:0 auto;padding:24px 16px}h1{font-size:28px;margin:8px 0 4px}p{color:#6c6c70;margin:0 0 20px}
-.card{background:#fff;border-radius:12px;padding:4px 16px;margin-bottom:20px}
-label{display:block;font-size:13px;color:#6c6c70;margin:12px 0 4px}
-input{width:100%;font:inherit;padding:10px 0;border:0;border-bottom:1px solid #e5e5ea;outline:0;background:none;color:inherit}
-.nets button{display:flex;justify-content:space-between;width:100%;font:inherit;text-align:left;padding:12px 0;border:0;border-bottom:1px solid #e5e5ea;background:none;color:inherit}
-.nets button:last-child{border:0}.muted{color:#8e8e93}
-.save{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:12px;background:#007aff;color:#fff}
-.show{font-size:14px;color:#007aff;background:none;border:0;padding:8px 0}
-@media (prefers-color-scheme:dark){body{background:#000;color:#fff}.card{background:#1c1c1e}input,.nets button{border-color:#38383a}}
+*{box-sizing:border-box}body{margin:0;font:16px "Avenir Next",Roboto,system-ui,sans-serif;background:#f3f4f5;color:#17191c}
+main{max-width:420px;margin:0 auto;padding:24px 16px}h1{font-size:24px;font-weight:600;margin:8px 0 4px}p{color:#5f656d;margin:0 0 20px}
+.card{background:#fff;border:1px solid #e3e5e8;border-radius:12px;padding:4px 16px;margin-bottom:16px}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input{width:100%;font:inherit;padding:10px 12px;border:0;border-radius:9px;background:#eceef0;color:inherit}
+.nets button{display:flex;justify-content:space-between;width:100%;font:inherit;text-align:left;padding:14px 0;border:0;border-bottom:1px solid #e3e5e8;background:none;color:inherit}
+.nets button:last-child{border:0}.muted{color:#5f656d}
+.save{width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:9px;background:#b84300;color:#fff}
+.show{font:inherit;font-size:14px;font-weight:600;color:inherit;background:#eceef0;border:0;border-radius:9px;padding:10px 14px;margin:12px 0}
+@media (prefers-color-scheme:dark){body{background:#121416;color:#f0f1f2}p,.muted{color:#a0a6ad}.card{background:#1c1f22;border-color:#2c3034}input,.show{background:#292d31}.nets button{border-color:#2c3034}.save{background:#ff7d3b;color:#14100e}}
 </style></head><body><main>
 <h1>WiFi setup</h1><p>Choose the network the Matrix Controller should join.</p>
 <div class="card nets" id="nets"><div class="muted" style="padding:12px 0">Looking for networks...</div></div>
@@ -66,9 +66,9 @@ scan();
 
     String messagePage(const String& title, const String& text) {
         return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-               "<style>body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:#f2f2f7;color:#1c1c1e}"
-               "main{max-width:420px;margin:0 auto;padding:24px 16px}p{color:#6c6c70}a{color:#007aff}"
-               "@media (prefers-color-scheme:dark){body{background:#000;color:#fff}}</style></head><body><main><h1>" +
+               "<style>body{margin:0;font:16px system-ui,sans-serif;background:#f3f4f5;color:#17191c}"
+               "main{max-width:420px;margin:0 auto;padding:24px 16px}p{color:#5f656d}a{color:#b84300}"
+               "@media (prefers-color-scheme:dark){body{background:#121416;color:#f0f1f2}p{color:#a0a6ad}a{color:#ff7d3b}}</style></head><body><main><h1>" +
                title + "</h1><p>" + text + "</p></main></body></html>";
     }
 }

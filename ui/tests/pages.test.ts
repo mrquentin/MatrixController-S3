@@ -65,6 +65,8 @@ function read(path: string): unknown {
 }
 
 async function answer(path: string, options: RequestInit): Promise<Response> {
+    // The live picture, asked for all the time
+    if (path === '/api/system/panel') return new Response('{}', { status: 503 });
     const request = `${options.method} ${path}`;
     const body = options.body && JSON.parse(String(options.body));
     sent.push({ request, body });
@@ -91,6 +93,7 @@ async function answer(path: string, options: RequestInit): Promise<Response> {
 }
 
 const pass = (ms = 50) => vi.advanceTimersByTimeAsync(ms);
+const showing = (name: string) => expect(find('main section h2').textContent).toBe(name);
 const page = () => document.querySelector('main')!.textContent!.replace(/\s+/g, ' ');
 const alerts = () => [...document.querySelectorAll('main [role=alert]')].map(alert => alert.textContent!.trim());
 
@@ -119,7 +122,7 @@ const TEXT = 'main input[type=text]';
 const NETWORK = 'input[placeholder^="Pick one"]';
 
 async function openText() {
-    await click('Text', 'main li button');
+    await click('', 'main [aria-label="Text settings"]');
 }
 
 async function openWifi(network: string) {
@@ -184,7 +187,7 @@ describe('the rotation', () => {
     const two = [{ id: 'clock', seconds: 30 }, { id: 'text', seconds: 60 }];
     const label = (name: string) => find<HTMLButtonElement>(`main [aria-label="${name}"]`);
     const press = async (name: string) => { label(name).click(); await pass(); };
-    const open = () => click('Rotate apps');
+    const open = () => press('Edit the rotation');
     const changes = () => sent.filter(({ request }) => request === ROTATION).map(({ body }) => body);
     async function has(rotation: typeof board.rotation) {
         board.rotation = rotation;
@@ -428,7 +431,7 @@ it('says once that a restart lost a change', async () => {
 
 describe('answers that arrive late', () => {
     it.each([
-        { request: APPS, name: 'Apps', change: () => { board.active = 'text'; }, shows: 'Now showing Text' },
+        { request: APPS, name: 'Apps', change: () => { board.active = 'text'; }, shows: 'Apps Text' },
         { request: CONFIG, name: 'Settings', change: () => { board.brightness = 100; }, shows: '50%' },
         { request: WIFI, name: 'Settings', change: () => { board.network = 'Attic'; }, shows: 'Attic' },
         { request: UPDATE, name: 'Settings', change: () => { board.version = 'v1.1.0'; }, shows: 'v1.1.0' },
@@ -515,6 +518,30 @@ it('reads the settings again when they\'re opened', async () => {
     expect(value('input[type=range]')).toBe('100');
 });
 
+it('keeps the accent color for the next visit, and ignores one it doesn\'t have', async () => {
+    const { themeStore } = await import('../src/lib/services/theme.svelte');
+    const hue = () => document.documentElement.style.getPropertyValue('--hue');
+    await tab('Settings');
+    find<HTMLInputElement>('input[aria-label=Blue]').click();
+    await pass();
+    expect(hue()).toBe('255');
+    themeStore.hue = 0;
+    themeStore.init();
+    expect([themeStore.hue, hue()]).toEqual([255, '255']);
+    localStorage.setItem('accent', '12');
+    themeStore.hue = 40;
+    themeStore.init();
+    expect(hue()).toBe('40');
+    localStorage.clear();
+});
+
+it('opens the settings of the app on the panel from its tile, without showing it again', async () => {
+    find('[aria-label="Clock, on the panel"]').click();
+    await pass();
+    expect(page()).toContain('This app has no settings');
+    expect(sent.some(({ request }) => request.startsWith('POST'))).toBe(false);
+});
+
 describe('Status', () => {
     it('keeps the values when a refresh fails, without counting on', async () => {
         await tab('Status');
@@ -555,7 +582,7 @@ describe('switching apps', () => {
         expect(switches()).toEqual(['text']);
         await pass(1000);
         expect(switches()).toEqual(['text', 'weather']);
-        expect(page()).toContain('Now showing Weather');
+        showing('Weather');
         expect(board.active).toBe('weather');
     });
 
@@ -569,7 +596,7 @@ describe('switching apps', () => {
         expect(switches()).toEqual(['text']);
         await pass(1000);
         expect(switches()).toEqual(['text', 'weather']);
-        expect(page()).toContain('Now showing Weather');
+        showing('Weather');
         expect(board.active).toBe('weather');
     });
 
@@ -580,7 +607,7 @@ describe('switching apps', () => {
         await pass();
         await restarted();
         await pass(1000);
-        expect(page()).toContain('Now showing Clock');
+        showing('Clock');
         expect(alerts()).toEqual([expect.stringContaining("Couldn't reach the controller")]);
     });
 
@@ -592,7 +619,7 @@ describe('switching apps', () => {
         }
         await pass(1000);
         expect(switches()).toEqual(['text', 'clock']);
-        expect(page()).toContain('Now showing Clock');
+        showing('Clock');
     });
 
     it('only tells about the last one', async () => {
@@ -602,7 +629,7 @@ describe('switching apps', () => {
         show('Weather');
         await pass(1100);
         expect(alerts()).toEqual([]);
-        expect(page()).toContain('Now showing Weather');
+        showing('Weather');
     });
 
     it('isn\'t undone by a list from meanwhile', async () => {
@@ -616,7 +643,7 @@ describe('switching apps', () => {
         await restarted();
         board.active = 'text';
         await pass(2000);
-        expect(page()).toContain('Now showing Text');
+        showing('Text');
     });
 });
 
@@ -753,7 +780,7 @@ describe('Firmware', () => {
         await type(CURRENT, 'password1');
         await type(NEW, 'password2');
         answers['POST /api/system/update/password'] = [{ after: 1000 }];
-        await click('Change password', 'button.text-primary');
+        await click('Change password', 'button.btn-primary');
         await type(NEW, 'password3');
         await pass(1000);
         expect(value(CURRENT)).toBe('');

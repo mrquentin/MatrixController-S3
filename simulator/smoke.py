@@ -210,7 +210,7 @@ with sync_playwright() as playwright:
     # Faults: a request in flight, one that fails, and a save that fails but still applies
     button("Apps").click()
     # Two apps take turns, also after the page is opened again, until one is shown
-    page.get_by_text("Rotate apps").click()
+    button("Edit the rotation").click()
     button("Add Text").click()
     button("Add Weather").click()
     page.get_by_label("Time for Text").select_option(label="5 s")

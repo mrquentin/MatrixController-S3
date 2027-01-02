@@ -4,7 +4,7 @@
     import BackButton from "$lib/BackButton.svelte";
     import {splitLabel} from "$lib/format";
 
-    // Pushed pick list, iOS Settings style: replaces a <select>, whose popup can't be styled.
+    // Pushed pick list: replaces a <select>, whose popup can't be styled.
     // Picking an option goes straight back
     let { title, backLabel, options, value = $bindable(), footer, onBack }: {
         title: string,
@@ -39,5 +39,5 @@
             </button>
         {/each}
     </div>
-    {#if footer}<p class="section-footer">{footer}</p>{/if}
+    {#if footer}<p class="note mt-2">{footer}</p>{/if}
 </section>

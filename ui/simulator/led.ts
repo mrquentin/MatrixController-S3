@@ -1,4 +1,4 @@
-// Draws an LED panel on a canvas, one round dot per pixel. Shared by the live view and the simulator.
+// Draws the simulator's LED panel on a canvas, one round dot per pixel
 const PITCH = 10;
 const RADIUS = 4;
 const BACKGROUND = '#08090b';
