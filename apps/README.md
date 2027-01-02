@@ -36,7 +36,7 @@ MATRIX_APP(HelloApp)
 ```
 
 `app.json` has the `version` (like 1.2.3), a `description`, an `icon` (a name from `ui/src/lib/Icon.svelte`), a
-`tint` (`#rrggbb`) and what the app may reach on the network:
+`tint` (`#rrggbb`, which the web UI no longer shows) and what the app may reach on the network:
 
 - `hosts`: exact names of https hosts, e.g. `["api.open-meteo.com"]`
 - `lan`: the text setting that the user types a local address into. Plain http, to that address only

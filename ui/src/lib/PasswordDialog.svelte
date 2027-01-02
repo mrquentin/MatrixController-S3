@@ -61,29 +61,28 @@
     }
 </script>
 
-<dialog bind:this={dialog} class="modal modal-middle" onclose={() => { change = null; typed = ''; }}
+<dialog bind:this={dialog} class="modal" onclose={() => { change = null; typed = ''; }}
         oncancel={event => { if (running) event.preventDefault(); }}>
     {#if change}
-        <form class="modal-box dialog-box" onsubmit={confirm}>
-            <h3 class="text-[1.0625rem] font-semibold wrap-anywhere">{change.title}</h3>
-            <p class="mt-1 text-[0.875rem] leading-snug text-base-content/70">{change.message}</p>
+        <form class="dialog-box" onsubmit={confirm}>
+            <h3 class="text-lg font-semibold wrap-anywhere">{change.title}</h3>
+            <p class="mt-1 text-sm text-dim">{change.message}</p>
             {#if change.details?.length}
-                <ul class="mt-3 grid gap-1 rounded-box bg-base-content/5 px-4 py-3 text-left text-[0.875rem]">
+                <ul class="mt-3 grid gap-1 rounded-field bg-fill px-3.5 py-3 text-sm">
                     {#each change.details as detail}<li>{detail}</li>{/each}
                 </ul>
             {/if}
             {#if !catalogStore.password || error}
-                <!-- 16px text: iOS zooms in on fields with less -->
                 <input bind:value={typed} type="password" autocomplete="current-password" placeholder="Update password" aria-label="Update password"
-                       class="mt-4 h-12 w-full rounded-box border border-base-content/15 bg-base-content/5 px-4 text-base outline-none focus:border-primary" disabled={running}/>
-                <p class="mt-2 text-[0.8125rem] text-base-content/55">The one set under Settings → Firmware.</p>
+                       class="input mt-4" disabled={running}/>
+                <p class="note mt-2">The one set under Settings → Firmware.</p>
             {/if}
-            {#if error}<p role="alert" class="mt-2 text-[0.875rem] text-error">{error}</p>{/if}
+            {#if error}<p role="alert" class="mt-2 text-sm text-error">{error}</p>{/if}
             <div class="dialog-actions">
-                <button type="button" class="dialog-button" disabled={running} onclick={() => change = null}>Cancel</button>
-                <button type="submit" class="dialog-button {change.destructive ? 'dialog-button-destructive' : 'dialog-button-primary'}"
+                <button type="button" class="btn btn-large" disabled={running} onclick={() => change = null}>Cancel</button>
+                <button type="submit" class="btn btn-large {change.destructive ? 'btn-destructive' : 'btn-primary'}"
                         aria-busy={running} disabled={running || (!typed && !catalogStore.password)}>
-                    {#if running}<span class="loading loading-spinner loading-sm" aria-hidden="true"></span>{/if}
+                    {#if running}<span class="spinner" aria-hidden="true"></span>{/if}
                     {running ? 'Working...' : change.confirmLabel}
                 </button>
             </div>

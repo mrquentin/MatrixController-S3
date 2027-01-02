@@ -23,14 +23,13 @@
 </script>
 
 <!-- Escape and the backdrop both cancel -->
-<dialog bind:this={dialog} class="modal modal-middle" onclose={() => open = false}>
-    <!-- The hairline keeps the box apart from a black page in dark mode -->
-    <div class="modal-box dialog-box">
-        <h3 class="text-[1.0625rem] font-semibold wrap-anywhere">{title}</h3>
-        <p class="mt-1 text-[0.875rem] leading-snug text-base-content/70">{message}</p>
+<dialog bind:this={dialog} class="modal" onclose={() => open = false}>
+    <div class="dialog-box">
+        <h3 class="text-lg font-semibold wrap-anywhere">{title}</h3>
+        <p class="mt-1 text-sm text-dim">{message}</p>
         <div class="dialog-actions">
-            <button type="button" class="dialog-button" onclick={() => open = false}>Cancel</button>
-            <button type="button" class="dialog-button {destructive ? 'dialog-button-destructive' : 'dialog-button-primary'}" onclick={confirm}>
+            <button type="button" class="btn btn-large" onclick={() => open = false}>Cancel</button>
+            <button type="button" class="btn btn-large {destructive ? 'btn-destructive' : 'btn-primary'}" onclick={confirm}>
                 {confirmLabel}
             </button>
         </div>

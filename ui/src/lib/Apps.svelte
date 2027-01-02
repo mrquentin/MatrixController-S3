@@ -1,13 +1,13 @@
 <script lang="ts">
-    import type {ConfigState} from "$lib/interfaces";
+    import type {AppsState, ConfigState} from "$lib/interfaces";
     import {appsStore} from "$lib/services/apps.svelte";
     import {appForm, rotationForm} from "$lib/services/form.svelte";
     import {restartStore} from "$lib/services/restart.svelte";
     import {untrack} from "svelte";
+    import {MediaQuery} from "svelte/reactivity";
     import {push} from "$lib/motion";
     import Alert from "$lib/Alert.svelte";
-    import PageHeader from "$lib/PageHeader.svelte";
-    import PanelPreview from "$lib/PanelPreview.svelte";
+    import PanelMirror from "$lib/PanelMirror.svelte";
     import AppDetail from "$lib/AppDetail.svelte";
     import AppIcon from "$lib/AppIcon.svelte";
     import RotationPage from "$lib/RotationPage.svelte";
@@ -23,6 +23,11 @@
     let openId = $state<string | null>(null);
     let storeOpen = $state(false);
     let rotationOpen = $state(false);
+    let live = $state(false);
+    let problem = $state('');
+
+    // Tailwind's lg: there, the rotation fits beside the picture
+    const wide = new MediaQuery('(min-width: 64rem)');
 
     let activeApp = $derived(apps?.apps.find(a => a.id === apps?.active));
     let openApp = $derived(apps?.apps.find(a => a.id === openId));
@@ -86,91 +91,107 @@
         <RotationPage {apps} failure={shownFailure} onRetry={retry} onBack={() => openRotation(false)}/>
     </div>
 {:else}
-    <div in:push={{ direction: -1 }}>
-        <PageHeader title="Apps"/>
+    <div in:push={{ direction: -1 }} class="grid gap-4">
+        <h1 class="sr-only">Apps</h1>
 
-        {#if shownFailure}
-            <div class="mb-6"><Alert {...shownFailure} onAction={retry}/></div>
-        {/if}
+        {#if shownFailure}<Alert {...shownFailure} onAction={retry}/>{/if}
 
         {#if config}
-            <div class="mb-8">
-                <PanelPreview {config} label="Now showing" title={activeApp?.name ?? 'Nothing'}/>
-            </div>
+            <section class="grouped grid gap-3 p-3.5 lg:grid-cols-[1fr_14.5rem] lg:gap-6 lg:p-5">
+                <PanelMirror bind:live bind:problem/>
+                <div class="flex flex-wrap items-center gap-3 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-4">
+                    <div class="min-w-0 flex-1 lg:flex-none">
+                        <h2 class="truncate text-xl font-semibold lg:text-2xl">{activeApp?.name ?? 'Nothing'}</h2>
+                        <p class="note" role="status">{live ? 'On the panel now' : problem ? `${problem}. Trying again…` : 'Waiting for a picture…'}</p>
+                    </div>
+                    {#if activeApp}
+                        <button type="button" class="btn" onclick={() => open(activeApp.id)}>App settings</button>
+                    {/if}
+                    {#if wide.current && apps}
+                        <div class="mt-auto border-t border-line pt-4">{@render rotation(apps)}</div>
+                    {/if}
+                </div>
+            </section>
         {/if}
 
         {#if apps}
-            <section class="mb-8">
-                <h2 class="section-header">Rotation</h2>
-                <div class="grouped">
-                    <div class="grouped-row gap-0 p-0">
-                        <button type="button" class="pressable-row flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left transition-colors"
-                                onclick={() => openRotation(true)}>
-                            <AppIcon icon="rotation" tint="#5856d6"/>
-                            <span class="min-w-0">
-                                <span class="block truncate">Rotate apps</span>
-                                <span class="block truncate text-[0.8125rem] {rotationForm.dirty || rotationForm.failure ? 'text-warning' : rotating ? 'text-success' : 'text-base-content/50'}">
-                                    {rotationForm.dirty || rotationForm.retry ? 'Changes not saved' : rotationForm.failure ? 'Last change was lost' : rotationNames || 'Choose apps that take turns'}
-                                </span>
+            <h2 class="sr-only">Library</h2>
+            <ul class="grid grid-cols-[repeat(auto-fill,minmax(max(8.5rem,30%),1fr))] gap-2.5">
+                {#each apps.apps as app (app.id)}
+                    {@const isActive = apps.active === app.id}
+                    {@const form = appForm(app.id)}
+                    {@const warns = form.dirty || form.failure || app.package?.problem}
+                    <li class="relative">
+                        <!-- The one on the panel has nothing left to show, so it opens as well -->
+                        <button type="button" class="tile {isActive ? 'border-primary bg-soft' : 'border-line bg-base-100'}"
+                                aria-label={isActive ? `${app.name}, on the panel` : `Show ${app.name} on the panel`}
+                                onclick={() => isActive ? open(app.id) : appsStore.activate(app)}>
+                            <span class={isActive ? 'text-primary' : 'text-dim'}><AppIcon icon={app.package?.icon}/></span>
+                            <span class="mt-3 block w-full truncate font-semibold">{app.name}</span>
+                            <span class="note {warns ? 'text-warning' : isActive ? 'text-primary' : ''}">
+                                {form.dirty || form.retry ? 'Changes not saved' : form.failure ? 'Last change was lost' : app.package?.problem ? 'Has stopped' : catalogStore.updateFor(app) ? 'Update available' : isActive ? 'Showing' : 'Tap to show'}
                             </span>
-                            <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
                         </button>
-                        <span class="flex w-24 shrink-0 justify-end pr-4">
-                            {#if rotating || apps.rotation.apps.length > 1}
-                                <button type="button" class="pressable h-7 rounded-full bg-primary/12 px-3.5 text-[0.8125rem] font-semibold text-primary"
-                                        onclick={() => appsStore.rotate(!rotating)} aria-label="{rotating ? 'Stop' : 'Start'} the rotation">
-                                    {rotating ? 'Stop' : 'Start'}
-                                </button>
-                            {/if}
-                        </span>
-                    </div>
-                </div>
-            </section>
-            <section>
-                <h2 class="section-header">Library</h2>
-                <ul class="grouped">
-                    {#each apps.apps as app (app.id)}
-                        {@const isActive = apps.active === app.id}
-                        {@const form = appForm(app.id)}
-                        <li class="grouped-row gap-0 p-0">
-                            <button type="button" class="pressable-row flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left transition-colors"
-                                    onclick={() => open(app.id)}>
-                                <AppIcon icon={app.package?.icon ?? 'clock'} tint={app.package?.tint ?? '#ff9500'}/>
-                                <span class="min-w-0">
-                                    <span class="block truncate">{app.name}</span>
-                                    <span class="block text-[0.8125rem] {form.dirty || form.failure || app.package?.problem ? 'text-warning' : isActive ? 'text-success' : 'text-base-content/50'}">
-                                        {form.dirty || form.retry ? 'Changes not saved' : form.failure ? 'Last change was lost' : app.package?.problem ? 'Has stopped' : catalogStore.updateFor(app) ? 'Update available' : isActive ? 'On the panel' : app.schema.length === 0 ? 'No settings' : `${app.schema.length} settings`}
-                                    </span>
-                                </span>
-                                <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
-                            </button>
-                            <span class="flex w-24 shrink-0 justify-end pr-4">
-                                {#if isActive}
-                                    <span class="flex h-7 items-center gap-1 text-[0.8125rem] font-semibold text-success">
-                                        <Icon name="check" class="size-4" strokeWidth={2.5}/> Showing
-                                    </span>
-                                {:else}
-                                    <button type="button" class="pressable h-7 rounded-full bg-primary/12 px-3.5 text-[0.8125rem] font-semibold text-primary"
-                                            onclick={() => appsStore.activate(app)} aria-label="Show {app.name} on the panel">
-                                        Show
-                                    </button>
-                                {/if}
-                            </span>
-                        </li>
-                    {/each}
-                </ul>
-                <p class="section-footer">{rotating ? 'The apps in the rotation take turns. Showing one yourself stops the rotation.' : 'Only one app is on the panel at a time.'} Tap an app to change its settings.</p>
-            </section>
-            <!-- Not in the simulator, which has no internet to get apps from -->
-            {#if config}
-                <div class="grouped mt-8">
-                    <button type="button" class="grouped-row pressable-row font-medium text-primary transition-colors" onclick={() => openStore(true)}>
-                        <Icon name="download" class="size-5" strokeWidth={2}/>
-                        Get apps
-                        <Icon name="chevron" class="ml-auto size-4 shrink-0 text-base-content/30" strokeWidth={2.5}/>
-                    </button>
-                </div>
+                        <button type="button" class="absolute top-1 right-1 grid size-11 place-items-center rounded-field text-dim hover:text-base-content"
+                                aria-label="{app.name} settings" onclick={() => open(app.id)}>
+                            <Icon name="settings" class="size-5"/>
+                        </button>
+                    </li>
+                {/each}
+                <!-- Not in the simulator, which has no internet to get apps from -->
+                {#if config}
+                    <li>
+                        <button type="button" class="tile border-line bg-base-100" onclick={() => openStore(true)}>
+                            <span class="text-dim"><Icon name="plus"/></span>
+                            <span class="mt-3 block font-semibold">Get apps</span>
+                            <span class="note">Browse the catalog</span>
+                        </button>
+                    </li>
+                {/if}
+            </ul>
+
+            {#if !wide.current || !config}
+                <section class="grouped px-4 py-3">{@render rotation(apps)}</section>
             {/if}
         {/if}
     </div>
 {/if}
+
+{#snippet rotation({ rotation: { apps: turns } }: AppsState)}
+    <div class="flex flex-wrap items-center gap-3">
+        <div class="min-w-0 flex-1">
+            <h2 class="font-semibold">Rotation</h2>
+            <p class="note {rotationForm.dirty || rotationForm.failure ? 'text-warning' : rotating ? 'text-primary' : ''}">
+                {rotationForm.dirty || rotationForm.retry ? 'Changes not saved' : rotationForm.failure ? 'Last change was lost' : rotationNames || 'Apps can take turns on the panel'}
+            </p>
+        </div>
+        <div class="flex gap-2">
+            <button type="button" class="btn" aria-label="Edit the rotation" onclick={() => openRotation(true)}>{turns.length ? 'Edit' : 'Set up'}</button>
+            {#if rotating || turns.length > 1}
+                <button type="button" class="btn" onclick={() => appsStore.rotate(!rotating)} aria-label="{rotating ? 'Stop' : 'Start'} the rotation">
+                    {rotating ? 'Stop' : 'Start'}
+                </button>
+            {/if}
+        </div>
+    </div>
+{/snippet}
+
+<style>
+    .tile {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        width: 100%;
+        height: 100%;
+        padding: 0.875rem;
+        text-align: left;
+        border-width: 1px;
+        border-radius: var(--radius-box);
+        transition: border-color 150ms ease;
+    }
+    @media (hover: hover) {
+        .tile:hover {
+            border-color: var(--color-dim);
+        }
+    }
+</style>

@@ -83,12 +83,12 @@
 
 <PageHeader title="Change WiFi" subtitle={current ? `Currently on ${current}` : undefined}/>
 
-<div class="grid gap-8">
+<div class="grid max-w-170 gap-4">
 
-    <section>
+    <section class="card">
         <h2 class="section-header flex items-center gap-2">
             Networks
-            {#if !networks}<span class="loading loading-spinner loading-xs"></span>{/if}
+            {#if !networks}<span class="spinner size-3.5!"></span>{/if}
         </h2>
         <div class="grouped">
             {#if networks}
@@ -99,7 +99,7 @@
                         </span>
                         <span class="min-w-0 truncate">{network.ssid}</span>
                         {#if network.ssid === current}
-                            <span class="shrink-0 text-[0.8125rem] text-base-content/55">Current</span>
+                            <span class="shrink-0 text-[0.8125rem] text-dim">Current</span>
                         {/if}
                         <span class="row-value flex shrink-0 items-center justify-end gap-1.5">
                             {#if network.secure}<Icon name="lock" class="size-3.5"/>{/if}
@@ -108,7 +108,7 @@
                     </button>
                 {/each}
             {:else if !scanError}
-                <div class="grouped-row text-base-content/55">Looking for networks...</div>
+                <div class="grouped-row text-dim">Looking for networks...</div>
             {/if}
             {#if scanError}
                 <div role="alert" class="grouped-row text-error">Couldn't scan: {scanError}</div>
@@ -116,20 +116,20 @@
         </div>
     </section>
 
-    <section>
+    <section class="card">
         <h2 class="section-header">Network to join</h2>
         <div class="grouped">
             <label class="grouped-row cursor-text">
                 <span class="w-24 shrink-0">Name</span>
                 <input bind:value={ssid} maxlength="32" autocapitalize="off" autocomplete="off" spellcheck="false"
-                       class="min-w-0 flex-1 bg-transparent outline-none" placeholder="Pick one above or type it"/>
+                       class="input flex-1" placeholder="Pick one above or type it"/>
             </label>
             <label class="grouped-row cursor-text">
                 <span class="w-24 shrink-0">Password</span>
                 <input bind:this={passwordInput} bind:value={password} type={showPassword ? 'text' : 'password'} maxlength="63"
                        autocapitalize="off" autocomplete="off" spellcheck="false"
-                       class="min-w-0 flex-1 bg-transparent outline-none" placeholder="None for open networks"/>
-                <button type="button" class="shrink-0 text-[0.8125rem] text-primary" onclick={() => showPassword = !showPassword}>
+                       class="input flex-1" placeholder="None for open networks"/>
+                <button type="button" class="shrink-0 text-sm font-semibold text-primary" onclick={() => showPassword = !showPassword}>
                     {showPassword ? 'Hide' : 'Show'}
                 </button>
             </label>
@@ -143,7 +143,7 @@
 
     {#if failure}<Alert {...failure}/>{/if}
 
-    <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none disabled:bg-base-content/10 disabled:text-base-content/35"
+    <button class="btn btn-primary btn-large lg:justify-self-start lg:px-7"
             disabled={!ssidValid || !passwordValid || busyStore.active || restartStore.pending} onclick={() => confirming = true}>
         Join network
     </button>

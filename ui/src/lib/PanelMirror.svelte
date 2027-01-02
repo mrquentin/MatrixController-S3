@@ -1,50 +1,42 @@
 <script lang="ts">
-    import {ledPanel} from "./led";
-    import {watchPanel, type PanelFrame} from "./mirror";
+    import {watchPanel, type PanelFrame} from "$lib/mirror";
+    import {drawPicture} from "$lib/picture";
+    import {themeStore} from "$lib/services/theme.svelte";
 
-    let open = $state(false);
+    // The panel's picture, live. problem: why there's none, empty while it's only late
+    let { live = $bindable(false), problem = $bindable('') }: { live?: boolean, problem?: string } = $props();
+
     let hidden = $state(document.hidden);
-    let live = $state(false);
-    let problem = $state('');
-    let canvas = $state<HTMLCanvasElement>();
+    let room = $state(0);
+    let canvas: HTMLCanvasElement;
+    let frame = $state.raw<PanelFrame | null>(null);
 
     // Asks the board for pictures only while somebody can see them
     $effect(() => {
-        if (!open || hidden || !canvas) return;
-        const target = canvas;
-        let show: ReturnType<typeof ledPanel> | undefined;
+        if (hidden) return;
         // Whatever is still on the canvas is old, such as after coming back to this tab
         live = false;
         problem = '';
-        return watchPanel((frame: PanelFrame) => {
-            show ??= ledPanel(target, frame.width, frame.height);
-            show(frame.rgb);
+        return watchPanel(next => {
+            frame = next;
             live = true;
         }, reason => {
             live = false;
             problem = reason;
         });
     });
+
+    $effect(() => {
+        if (frame && room) drawPicture(canvas, frame, room, !themeStore.dark);
+    });
 </script>
 
 <svelte:document onvisibilitychange={() => hidden = document.hidden}/>
 
-<section class="mb-8">
-    <h2 class="section-header">Live view</h2>
-    <div class="grouped">
-        <button type="button" class="grouped-row pressable-row w-full text-left" aria-expanded={open} onclick={() => open = !open}>
-            <span>What the panel shows now</span>
-            <span class="row-value text-primary">{open ? 'Hide' : 'Show'}</span>
-        </button>
-        {#if open}
-            <div class="bg-black p-3">
-                <!-- svelte-ignore a11y_no_interactive_element_to_noninteractive_role (HTML allows any role here) -->
-                <canvas bind:this={canvas} width="1280" height="640" role="img" aria-label="Live picture of the panel"
-                        class="block w-full transition-opacity {live ? '' : 'opacity-30'}"></canvas>
-                <p class="mt-2 text-center text-[0.8125rem] text-white/60" role="status">
-                    {#if live}Live{:else if problem}{problem}. Trying again…{:else}Waiting for a picture…{/if}
-                </p>
-            </div>
-        {/if}
+<div class="rounded-lg bg-panel p-2">
+    <div bind:clientWidth={room} class="flex aspect-2/1 items-center justify-center">
+        <!-- svelte-ignore a11y_no_interactive_element_to_noninteractive_role (HTML allows any role here) -->
+        <canvas bind:this={canvas} width="128" height="64" role="img" aria-label="Live picture of the panel"
+                class="transition-opacity {live ? '' : frame ? 'opacity-30' : 'opacity-0'}"></canvas>
     </div>
-</section>
+</div>

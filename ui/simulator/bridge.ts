@@ -1,6 +1,6 @@
 import {writable} from 'svelte/store'
 import {ENDPOINTS} from '$lib/config'
-import {ledPanel} from '$lib/led'
+import {ledPanel} from './led'
 import type {AppsState} from '$lib/interfaces'
 import type {ApiResponse} from '../src/lib/api'
 // The library expects it here as well, see apiRequest below

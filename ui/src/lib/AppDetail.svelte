@@ -77,7 +77,7 @@
 
 <PageHeader title={app.name} subtitle={active ? 'Showing on the panel' : undefined}/>
 
-<div class="grid gap-8">
+<div class="grid max-w-170 gap-4">
 
     {#if failure}<Alert {...failure} onAction={onRetry}/>{/if}
     {#if app.package?.problem}
@@ -85,22 +85,12 @@
                action="Start it again" onAction={onActivate}/>
     {/if}
 
-    <div class="grouped">
-        {#if active}
-            <div class="grouped-row text-success">
-                <Icon name="check" class="size-5" strokeWidth={2.5}/>
-                <span class="font-medium">On the panel now</span>
-            </div>
-        {:else}
-            <button type="button" class="grouped-row pressable-row font-medium text-primary transition-colors" onclick={onActivate}>
-                <Icon name="play" class="size-5" strokeWidth={2}/>
-                Show on panel
-            </button>
-        {/if}
-    </div>
+    {#if !active}
+        <button type="button" class="btn btn-primary btn-large lg:justify-self-start lg:px-7" onclick={onActivate}>Show on panel</button>
+    {/if}
 
     {#if app.schema.length > 0}
-        <section>
+        <section class="card">
             <h2 class="section-header">Settings</h2>
             <div class="grouped">
                 {#each app.schema as field (field.key)}
@@ -110,71 +100,61 @@
                             <input type="checkbox" bind:checked={values[field.key] as boolean} class="switch ml-auto"/>
                         </label>
                     {:else if field.type === 'text'}
-                        <label class="grouped-row flex-col items-stretch gap-1 py-3">
+                        <label class="grouped-row flex-col items-stretch gap-1.5 py-3">
                             <span class="flex items-baseline">
                                 {field.label}
-                                <span class="ml-auto text-[0.75rem] text-base-content/40 tabular-nums">
+                                <span class="ml-auto text-xs text-dim tabular-nums">
                                     {byteLength(String(values[field.key] ?? ''))}/{field.maxLength}
                                 </span>
                             </span>
                             {#if field.maxLength > MULTILINE_ABOVE}
                                 <textarea rows="2" maxlength={field.maxLength} bind:value={values[field.key]}
-                                          class="field-sizing-content min-h-12 resize-none bg-transparent text-base-content/70 outline-none focus:text-base-content"></textarea>
+                                          class="input field-sizing-content min-h-16 resize-none"></textarea>
                             {:else}
                                 <input type="text" maxlength={field.maxLength} bind:value={values[field.key]}
-                                       class="bg-transparent text-base-content/70 outline-none focus:text-base-content"/>
+                                       class="input"/>
                             {/if}
                         </label>
                     {:else if field.type === 'number'}
                         {@const invalid = fieldError(field) !== null}
                         <div class="grouped-row">
-                            <label for="field-{field.key}" class="min-w-0 truncate">{field.label}</label>
-                            <input id="field-{field.key}" type="number" inputmode="numeric" min={field.min} max={field.max} step="1"
-                                   bind:value={values[field.key]} aria-invalid={invalid}
-                                   class="ml-auto w-14 bg-transparent text-right tabular-nums outline-none focus:text-base-content {invalid ? 'text-error' : 'text-base-content/55'}"/>
-                            <!-- iOS-style stepper -->
-                            <span class="stepper flex h-8 shrink-0 items-center overflow-hidden rounded-[0.5rem]">
-                                <button type="button" class="pressable flex h-full w-10 items-center justify-center disabled:opacity-30"
-                                        aria-label="Decrease {field.label}" disabled={values[field.key] as number <= field.min}
-                                        onclick={() => step(field, -1)}>
-                                    <Icon name="minus" class="size-4" strokeWidth={2.5}/>
+                            <label for="field-{field.key}" class="min-w-0">{field.label}</label>
+                            <span class="ml-auto flex shrink-0 gap-1">
+                                <button type="button" class="btn w-10 px-0" aria-label="Decrease {field.label}"
+                                        disabled={values[field.key] as number <= field.min} onclick={() => step(field, -1)}>
+                                    <Icon name="minus" class="size-4" strokeWidth={2}/>
                                 </button>
-                                <span class="h-4 w-px bg-base-content/15"></span>
-                                <button type="button" class="pressable flex h-full w-10 items-center justify-center disabled:opacity-30"
-                                        aria-label="Increase {field.label}" disabled={values[field.key] as number >= field.max}
-                                        onclick={() => step(field, 1)}>
-                                    <Icon name="plus" class="size-4" strokeWidth={2.5}/>
+                                <input id="field-{field.key}" type="number" inputmode="numeric" min={field.min} max={field.max} step="1"
+                                       bind:value={values[field.key]} aria-invalid={invalid}
+                                       class="input w-18 text-center tabular-nums {invalid ? 'text-error' : ''}"/>
+                                <button type="button" class="btn w-10 px-0" aria-label="Increase {field.label}"
+                                        disabled={values[field.key] as number >= field.max} onclick={() => step(field, 1)}>
+                                    <Icon name="plus" class="size-4" strokeWidth={2}/>
                                 </button>
                             </span>
                         </div>
                     {:else if field.type === 'color'}
                         <label class="grouped-row cursor-pointer">
                             <span>{field.label}</span>
-                            <span class="ml-auto font-mono text-[0.8125rem] uppercase text-base-content/55">{values[field.key]}</span>
+                            <span class="ml-auto font-mono text-[0.8125rem] uppercase text-dim">{values[field.key]}</span>
                             <!-- The board writes "#FF8800" while the picker reports "#ff8800", which would count as an edit -->
                             <input type="color" class="swatch"
                                    bind:value={() => values[field.key], value => values[field.key] = String(value).toUpperCase()}/>
                         </label>
                     {:else if field.type === 'select'}
                         {#if field.options.length <= 3}
-                            <div class="grouped-row">
-                                <span class="shrink-0">{field.label}</span>
-                                <div class="ml-auto w-48">
-                                    <SegmentedControl label={field.label} options={field.options} bind:value={values[field.key] as string}/>
-                                </div>
+                            <div class="grouped-row flex-wrap">
+                                <span>{field.label}</span>
+                                <SegmentedControl label={field.label} options={field.options} bind:value={values[field.key] as string}/>
                             </div>
                         {:else}
-                            <label class="grouped-row cursor-pointer">
+                            <label class="grouped-row">
                                 <span class="shrink-0">{field.label}</span>
-                                <span class="ml-auto flex min-w-0 items-center gap-1 text-base-content/55">
-                                    <select bind:value={values[field.key]}
-                                            class="min-w-0 cursor-pointer appearance-none truncate bg-transparent text-right outline-none focus-visible:text-primary">
-                                        {#each field.options as option (option.value)}
-                                            <option value={option.value}>{option.label}</option>
-                                        {/each}
-                                    </select>
-                                    <Icon name="chevron" class="size-3.5 shrink-0 rotate-90 opacity-60" strokeWidth={2.5}/>
-                                </span>
+                                <select bind:value={values[field.key]} class="input ml-auto w-auto">
+                                    {#each field.options as option (option.value)}
+                                        <option value={option.value}>{option.label}</option>
+                                    {/each}
+                                </select>
                             </label>
                         {/if}
                     {/if}
@@ -187,7 +167,7 @@
 
         <SaveBar {form} valid={errors.length === 0} onSave={save}/>
     {:else}
-        <p class="section-footer -mt-6">This app has no settings.</p>
+        <p class="text-dim">This app has no settings.</p>
     {/if}
 
     {#if manage && app.package}
@@ -197,17 +177,13 @@
 </div>
 
 <style>
-    .stepper {
-        background: light-dark(rgb(118 118 128 / 0.12), rgb(118 118 128 / 0.24));
-    }
-
-    /* Native color picker shown as a round swatch */
+    /* Native color picker shown as a swatch */
     .swatch {
-        width: 1.75rem;
-        height: 1.75rem;
+        width: 2.5rem;
+        height: 2rem;
         padding: 0;
         border: none;
-        border-radius: 9999px;
+        border-radius: 0.5rem;
         background: none;
         cursor: pointer;
         flex-shrink: 0;
@@ -217,11 +193,11 @@
     }
     .swatch::-webkit-color-swatch {
         border: none;
-        border-radius: 9999px;
+        border-radius: 0.5rem;
         box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
     }
     .swatch::-moz-color-swatch {
         border: none;
-        border-radius: 9999px;
+        border-radius: 0.5rem;
     }
 </style>

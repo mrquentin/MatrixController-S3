@@ -35,11 +35,11 @@
     onMount(() => () => { if (!form.retry) form.failure = null; });
 </script>
 
-<div class="grid gap-2">
+<div class="flex flex-wrap gap-2">
     {#if form.failure}
-        <div transition:fade={{ duration: fadeMs }}><Alert {...form.failure}/></div>
+        <div class="w-full" transition:fade={{ duration: fadeMs }}><Alert {...form.failure}/></div>
     {/if}
-    <button class="btn btn-primary pressable h-12 rounded-box text-[1.0625rem] font-semibold shadow-none {justSaved && !dirty ? 'disabled:bg-success disabled:text-success-content' : 'disabled:bg-base-content/10 disabled:text-base-content/35'}"
+    <button class="btn btn-primary btn-large flex-1 lg:min-w-44 lg:flex-none {justSaved && !dirty ? 'text-success! opacity-100!' : ''}"
             onclick={save} disabled={(!dirty && !form.retry) || form.outdated || !valid || busyStore.active}>
         {#if justSaved && !dirty}
             <span class="flex items-center gap-1.5" in:fade={{ duration: fadeMs }}>
@@ -49,8 +49,8 @@
             Save changes
         {/if}
     </button>
-    <button class="btn btn-ghost pressable h-10 rounded-box font-normal text-primary transition-opacity duration-200 {dirty ? 'opacity-100' : 'pointer-events-none opacity-0'}"
-            onclick={() => form.revert()} tabindex={dirty ? 0 : -1} aria-hidden={!dirty}>
+    <button class="btn btn-large {dirty ? '' : 'hidden'}"
+            onclick={() => form.revert()} aria-hidden={!dirty}>
         Revert
     </button>
 </div>
