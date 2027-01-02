@@ -11,6 +11,7 @@ let answers: Record<string, Answer[]>;
 let board: ReturnType<typeof createBoard>;
 let sent: { request: string, body: any }[];
 let uploads: { finish: () => void }[];
+let passwords: string[];
 let reload: ReturnType<typeof vi.fn>;
 let removed: string[];
 let restartStore: typeof import('../src/lib/services/restart.svelte')['restartStore'];
@@ -144,6 +145,7 @@ beforeEach(async () => {
     board = createBoard();
     sent = [];
     uploads = [];
+    passwords = [];
     removed = [];
     reload = vi.fn();
     vi.stubGlobal('fetch', answer);
@@ -154,7 +156,7 @@ beforeEach(async () => {
         upload = {};
         status = 200;
         open() {}
-        setRequestHeader() {}
+        setRequestHeader(name: string, value: string) { if (name === 'X-Update-Password') passwords.push(value); }
         send() { uploads.push({ finish: () => (this as any).onload() }); }
     });
     // Without animations. The DOM's own ones reject when they're cancelled
@@ -732,16 +734,20 @@ describe('Firmware', () => {
     }
 
     async function upload() {
+        await pickFile();
+        await click('Install file');
         await type(INSTALL, 'password1');
+        await confirm('Install');
+    }
+
+    async function pickFile() {
         const input = find<HTMLInputElement>('input[type=file]');
         Object.defineProperty(input, 'files', { value: [new File(['x'], 'firmware.bin')] });
         input.dispatchEvent(new Event('change', { bubbles: true }));
         await pass();
-        await click('Install file');
-        await confirm('Install');
     }
 
-    it('installs with the password that was sent, and keeps what was typed since', async () => {
+    it('remembers the password that was sent, and keeps what was typed since', async () => {
         await openFirmware();
         await click('Change password');
         await type(CURRENT, 'password1');
@@ -750,9 +756,36 @@ describe('Firmware', () => {
         await click('Change password', 'button.text-primary');
         await type(NEW, 'password3');
         await pass(1000);
-        expect(value(INSTALL)).toBe('password2');
         expect(value(CURRENT)).toBe('');
         expect(value(NEW)).toBe('password3');
+        await pickFile();
+        await click('Install file');
+        expect(document.querySelector(INSTALL)).toBeNull();
+        await confirm('Install');
+        expect(passwords).toEqual(['password2']);
+    });
+
+    it('only asks for the password in the dialog, again after a wrong one, and uploads nothing until it\'s right', async () => {
+        await openFirmware();
+        expect(document.querySelector(INSTALL)).toBeNull();
+        answers['POST /api/system/update/verify'] = [{ status: 401 }];
+        await upload();
+        expect(find('dialog[open] [role=alert]').textContent).toBe('Error 401');
+        expect(uploads).toEqual([]);
+        await type(INSTALL, 'password2');
+        await confirm('Install');
+        expect(document.querySelector('dialog[open]')).toBeNull();
+        expect(passwords).toEqual(['password2']);
+    });
+
+    it('installs a release with the password from the dialog', async () => {
+        board.update = { release: { repo: 'a/b', checkIntervalHours: 24, busy: false, job: 'check', checkedSecondsAgo: 60, latest: 'v1.1.0', updateAvailable: true } as UpdateStatus['release'] };
+        await openFirmware();
+        await click('Install v1.1.0');
+        await type(INSTALL, 'password1');
+        await confirm('Install');
+        expect(sent.map(({ request }) => request)).toContain('POST /api/system/update/release/install');
+        expect(document.querySelector('dialog[open]')).toBeNull();
     });
 
     it('drops the passwords when changing them is cancelled', async () => {

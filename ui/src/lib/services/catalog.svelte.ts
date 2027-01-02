@@ -136,7 +136,11 @@ class CatalogStore {
         return repository?.apps.find(({ id, version }) => id === app.id && version && isNewer(version, app.package!.version));
     }
 
-    private async change(url: string, body: object): Promise<string | null> {
+    // Asks before a long upload, which the board would otherwise only refuse at the end
+    verifyPassword = () => this.change(ENDPOINTS.UPDATE_VERIFY);
+    installFirmware = () => this.change(ENDPOINTS.RELEASE_INSTALL);
+
+    private async change(url: string, body?: object): Promise<string | null> {
         const response: ApiResponse<null> = await busyStore.run(() =>
             apiRequest<null>(url, 'POST', body, { [UPDATE_PASSWORD_HEADER]: this.trying || this.password }));
         this.settlePassword(response.error === null ? 200 : response.status, response.error);
